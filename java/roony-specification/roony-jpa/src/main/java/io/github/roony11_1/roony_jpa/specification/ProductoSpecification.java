@@ -23,12 +23,13 @@ public class ProductoSpecification
         this.specifications = specifications;
     }
 
-    private FilterSpecificationBuilder<Producto> baseFilter()
+    private FilterSpecificationBuilder<Producto> baseFilters()
     {
         FilterSpecificationBuilder<Producto> specification = specifications.<Producto>create();
 
         specification
-            .withCondition(new FilterCondition("estado", FilterOperator.EQ, EstadoProducto.PUBLICADO));
+            .withCondition(new FilterCondition("estado", FilterOperator.EQ, EstadoProducto.PUBLICADO))
+            .withCondition(new FilterCondition("stock", FilterOperator.GT, 0));
 
         return specification;
     }
@@ -40,9 +41,9 @@ public class ProductoSpecification
         Integer precioMax,
         Boolean destacado)
     {
-        var specification = baseFilter();
+        var specification = baseFilters();
 
-specification
+        specification
             .withWhen(
                 nombre,
                 s -> !s.isBlank(),
