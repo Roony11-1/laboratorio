@@ -9,6 +9,16 @@
       "projectName": "io.github.roony11_1-roony-jpa",
       "args": "",
       "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "type": "java",
+      "name": "Spring Boot-RoonyR2dbcApplication<io.github.roony11_1-roony-r2dbc>",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "mainClass": "io.github.roony11_1.roony_r2dbc.RoonyR2dbcApplication",
+      "projectName": "io.github.roony11_1-roony-r2dbc",
+      "args": "",
+      "envFile": "${workspaceFolder}/.env"
     }
   ]
 }
