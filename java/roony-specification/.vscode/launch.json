@@ -1,0 +1,14 @@
+{
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Spring Boot-RoonyJpaApplication<io.github.roony11_1-roony-jpa>",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "mainClass": "io.github.roony11_1.roony_jpa.RoonyJpaApplication",
+      "projectName": "io.github.roony11_1-roony-jpa",
+      "args": "",
+      "envFile": "${workspaceFolder}/.env"
+    }
+  ]
+}

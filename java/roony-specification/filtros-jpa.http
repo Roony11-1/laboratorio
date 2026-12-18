@@ -1,0 +1,35 @@
+
+@baseUrl = http://localhost:8080/api/v1/productos
+
+### Todos los productos disponibles (según filtros base)
+GET {{baseUrl}}
+
+### Buscar notebooks
+GET {{baseUrl}}?nombre=notebook
+
+### Buscar productos de audio
+GET {{baseUrl}}?categoria=Audio
+
+### Productos destacados
+GET {{baseUrl}}?destacado=true
+
+### Productos no destacados
+GET {{baseUrl}}?destacado=false
+
+### Precio entre $40.000 y $100.000
+GET {{baseUrl}}?precioMin=40000&precioMax=100000
+
+### Precio mínimo de $100.000
+GET {{baseUrl}}?precioMin=100000
+
+### Precio máximo de $50.000
+GET {{baseUrl}}?precioMax=50000
+
+### Teclados destacados
+GET {{baseUrl}}?nombre=teclado&destacado=true
+
+### Computación entre $100.000 y $600.000
+GET {{baseUrl}}?categoria=Computación&precioMin=100000&precioMax=600000
+
+### Notebooks destacados entre $400.000 y $900.000
+GET {{baseUrl}}?nombre=notebook&precioMin=400000&precioMax=900000&destacado=true
