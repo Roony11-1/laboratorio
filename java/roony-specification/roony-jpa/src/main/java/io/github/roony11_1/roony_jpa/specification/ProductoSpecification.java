@@ -1,6 +1,5 @@
 package io.github.roony11_1.roony_jpa.specification;
 
-import java.util.List;
 import java.util.Objects;
 
 import org.springframework.data.jpa.domain.Specification;
