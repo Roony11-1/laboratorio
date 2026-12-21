@@ -1,0 +1,247 @@
+# roony-jpa — filtrado dinámico con Spring Data JPA
+
+Servicio Spring MVC + JPA que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-spring:2.2.1`**.
+
+Este documento muestra las dos formas de implementar **el mismo endpoint**: primero con Spring Data JPA puro (sin la librería) y después con `roony-specification`, y cierra con qué se gana a cambio. El código «con librería» es el que está versionado en [`ProductoSpecification.java`](src/main/java/io/github/roony11_1/roony_jpa/specification/ProductoSpecification.java); el «sin librería» es la reconstrucción equivalente usando solo `Specification` + `CriteriaBuilder`.
+
+## Stack y versiones
+
+| Componente | Versión usada |
+| :--- | :--- |
+| Java | 21 |
+| Spring Boot (parent en `pom.xml`) | 4.2.1 |
+| `io.github.roony11-1:roony-specification-spring` | **2.2.1** |
+| └ `roony-specification-jpa` (transitiva) | 2.2.1 |
+| └ `roony-specification-core` (transitiva) | 2.1.1 |
+| Web | `spring-boot-starter-webmvc` (`8080` por defecto) |
+| Datos | `spring-boot-starter-data-jpa` + PostgreSQL JDBC |
+
+Dependencia declarada en [`pom.xml`](pom.xml):
+
+```xml
+<dependency>
+    <groupId>io.github.roony11-1</groupId>
+    <artifactId>roony-specification-spring</artifactId>
+    <version>2.2.1</version>
+</dependency>
+```
+
+> Nota de API: el core 2.1.1 trae la construcción fluida `FilterCondition.where(campo).equalTo(valor)` (y `iLike`, `between`, `greaterThanOrEqualTo`, …). Por eso `ProductoSpecification` **no** usa `FilterOperator` directamente. El proyecto hermano [`roony-r2dbc`](../roony-r2dbc/README.md) usa la 2.1.0, donde esa API fluida todavía no existe.
+
+## El requisito: un endpoint, filtros opcionales
+
+`GET /api/v1/productos` acepta estos query params (todos opcionales, ver `ProductoController`):
+
+| Parámetro | Tipo | Condición que genera |
+| :--- | :--- | :--- |
+| — (siempre) | — | `estado = PUBLICADO` **y** `stock > 0` (regla de negocio base) |
+| `nombre` | `String` | `nombre` contiene el texto sin distinguir mayúsculas (`ILIKE`) |
+| `categoria` | `String` | `categoria.nombre = valor` (navega la relación `@ManyToOne`) |
+| `precioMin` + `precioMax` | `Integer` | `precio BETWEEN min AND max` (ambos extremos inclusivos) |
+| `precioMin` solo | `Integer` | `precio >= precioMin` (inclusivo) |
+| `precioMax` solo | `Integer` | `precio <= precioMax` (inclusivo) |
+| `destacado` | `Boolean` | `destacado = valor` |
+
+## Cómo se haría sin la librería (Spring Data JPA puro)
+
+Con `Specification<Producto>` alcanza, pero hay que escribir a mano cada guarda (`if != null`), cada reasignación `spec = spec.and(...)` y cada detalle de `CriteriaBuilder`:
+
+```java
+public static Specification<Producto> filters(
+    String nombre,
+    String categoria,
+    Integer precioMin,
+    Integer precioMax,
+    Boolean destacado)
+{
+    // Base de negocio: siempre PUBLICADO y con stock
+    Specification<Producto> spec = (root, query, cb) -> cb.and(
+        cb.equal(root.get("estado"), EstadoProducto.PUBLICADO),
+        cb.greaterThan(root.get("stock"), 0));
+
+    // nombre: "contiene, sin importar mayúsculas" hay que armarlo a mano
+    if (nombre != null && !nombre.isBlank())
+    {
+        spec = spec.and((root, query, cb) ->
+            cb.like(cb.lower(root.get("nombre")), "%" + nombre.toLowerCase() + "%"));
+    }
+
+    // categoria: navegar la relación campo por campo
+    if (categoria != null && !categoria.isBlank())
+    {
+        spec = spec.and((root, query, cb) ->
+            cb.equal(root.get("categoria").get("nombre"), categoria));
+    }
+
+    // precio: las tres ramas (ambos / solo min / solo max) a mano
+    if (precioMin != null && precioMax != null)
+    {
+        spec = spec.and((root, query, cb) ->
+            cb.between(root.get("precio"), precioMin, precioMax));
+    }
+    else if (precioMin != null)
+    {
+        spec = spec.and((root, query, cb) ->
+            cb.greaterThanOrEqualTo(root.get("precio"), precioMin));
+    }
+    else if (precioMax != null)
+    {
+        spec = spec.and((root, query, cb) ->
+            cb.lessThanOrEqualTo(root.get("precio"), precioMax));
+    }
+
+    if (destacado != null)
+    {
+        spec = spec.and((root, query, cb) ->
+            cb.equal(root.get("destacado"), destacado));
+    }
+
+    return spec;
+}
+```
+
+Lo que hay que mantener y repetir por cada endpoint nuevo: las guardas de nulidad/vacío, el patrón de `%...%` + `lower(...)` para el `ILIKE`, la navegación `root.get(...).get(...)` para relaciones, y la combinatoria de ramas `if/else if` del rango de precio.
+
+## Con `roony-specification` (el código real del proyecto)
+
+[`ProductoSpecification.java`](src/main/java/io/github/roony11_1/roony_jpa/specification/ProductoSpecification.java):
+
+```java
+package io.github.roony11_1.roony_jpa.specification;
+
+import java.util.Objects;
+
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Component;
+
+import io.github.roony11_1.roony_jpa.models.EstadoProducto;
+import io.github.roony11_1.roony_jpa.models.Producto;
+import io.github.roony11_1.specification.core.filter.FilterCondition;
+import io.github.roony11_1.specification.spring.FilterSpecificationBuilder;
+import io.github.roony11_1.specification.spring.FilterSpecificationBuilderFactory;
+
+@Component
+public class ProductoSpecification
+{
+    private final FilterSpecificationBuilderFactory specifications;
+
+    public ProductoSpecification(FilterSpecificationBuilderFactory specifications)
+    {
+        this.specifications = specifications;
+    }
+
+    private FilterSpecificationBuilder<Producto> baseFilters()
+    {
+        FilterSpecificationBuilder<Producto> specification = specifications.<Producto>create();
+
+        specification
+            .withCondition(FilterCondition.where("estado").equalTo(EstadoProducto.PUBLICADO))
+            .withCondition(FilterCondition.where("stock").greaterThan(0));
+
+        return specification;
+    }
+
+    public Specification<Producto> filters(
+        String nombre,
+        String categoria,
+        Integer precioMin,
+        Integer precioMax,
+        Boolean destacado)
+    {
+        var specification = baseFilters();
+
+        specification
+            .withWhen(
+                nombre,
+                s -> !s.isBlank(),
+                value -> FilterCondition.where("nombre").iLike(value))
+            .withWhen(
+                categoria,
+                s -> !s.isBlank(),
+                value -> FilterCondition.where("categoria.nombre").equalTo(value))
+            .withWhen(
+                precioMin != null && precioMax != null,
+                () -> FilterCondition.where("precio").between(precioMin, precioMax))
+            .withWhen(
+                precioMin != null && precioMax == null,
+                () -> FilterCondition.where("precio").greaterThanOrEqualTo(precioMin))
+            .withWhen(
+                precioMax != null && precioMin == null,
+                () -> FilterCondition.where("precio").lessThanOrEqualTo(precioMax))
+            .withWhen(
+                destacado,
+                Objects::nonNull,
+                value -> FilterCondition.where("destacado").equalTo(value));
+
+        return specification.build();
+    }
+}
+```
+
+El `service` no cambia de forma respecto de la versión sin librería —sigue llamando a `productoRepository.findAll(spec)` sobre un repository que extiende `JpaSpecificationExecutor`—; lo que cambia es **quién construye la `Specification`** y con qué sintaxis:
+
+```java
+// ProductoService / IProductoRepository: igual en las dos variantes
+public List<Producto> findAll(String nombre, String categoria, Integer precioMin, Integer precioMax, Boolean destacado)
+{
+    return productoRepository.findAll(
+        productoSpecification.filters(nombre, categoria, precioMin, precioMax, destacado));
+}
+
+public interface IProductoRepository extends JpaRepository<Producto, Long>, JpaSpecificationExecutor<Producto> { }
+```
+
+## Qué ganamos
+
+| Aspecto | Sin la librería | Con `roony-specification-spring:2.2.1` |
+| :--- | :--- | :--- |
+| Guardas opcionales | Un `if` (o `else if`) por filtro, con reasignación `spec = spec.and(...)` | Una línea `withWhen(valor, predicado, condición)` por filtro, en una sola cadena fluida |
+| `ILIKE` de `nombre` | `cb.like(cb.lower(root.get("nombre")), "%" + nombre.toLowerCase() + "%")` | `FilterCondition.where("nombre").iLike(value)` — el `%...%` y el case-insensitive los resuelve el adaptador |
+| Join por categoría | `root.get("categoria").get("nombre")` | `"categoria.nombre"` como ruta en una sola condición |
+| Rango de precio | Rama `if/else if/else` con tres `cb.*` distintos | Tres `withWhen` declarativos (`between` / `greaterThanOrEqualTo` / `lessThanOrEqualTo`) |
+| Reglas base | Mezcladas en la construcción inicial de la `Specification` | Aisladas en `baseFilters()`, reutilizables y legibles como regla de negocio |
+| Errores de filtro | Explotan al ejecutar la query (propiedad inexistente, etc.) | `FilterException` con `FilterErrorCode` (`INVALID_FIELD`, `MISSING_VALUE`, `INVALID_ARITY` para un `BETWEEN` sin segundo valor, …) al construir |
+| Mismo vocabulario que R2DBC | No: allá es `Criteria.where(...).and(...)` | Sí: `FilterCondition` + `withWhen` + `build()` en ambos proyectos (ver [`roony-r2dbc`](../roony-r2dbc/README.md)) |
+
+### Qué no ganamos
+
+- La librería **no reemplaza** a `JpaSpecificationExecutor` ni al `repository.findAll(spec)`: sigue haciendo falta declarar el repository y ejecutar la `Specification` que devuelve `build()`.
+- **Sin paginación ni orden** en este ejemplo: `filters(...)` no recibe `Pageable` ni criterios de orden.
+- La API fluida `where(...)` **depende de la versión**: existe en el core 2.1.1 que trae `spring:2.2.1`; con artefactos 2.1.0 hay que volver al constructor `new FilterCondition(campo, FilterOperator.X, valor)`.
+
+## Arquitectura del proyecto
+
+| Archivo | Rol |
+| :--- | :--- |
+| `controller/ProductoController.java` | `GET /api/v1/productos` → `ResponseEntity<List<Producto>>` |
+| `service/ProductoService.java` | Delega en `ProductoSpecification` + `IProductoRepository` |
+| `specification/ProductoSpecification.java` | **El builder de filtros** (`baseFilters()` + `filters(...)` con `withWhen`) |
+| `repository/IProductoRepository.java` | `JpaRepository` + `JpaSpecificationExecutor<Producto>` |
+| `models/Producto.java` / `Categoria.java` / `EstadoProducto.java` | Entidades JPA; `Producto.categoria` es `@ManyToOne` (por eso `categoria.nombre` navega) |
+| `config/DataSeeder.java` | Siembra 5 categorías y 18 productos **solo si la tabla `categoria` está vacía** |
+
+## Cómo correrlo
+
+Requiere PostgreSQL levantado (este proyecto lo crea y siembra; el R2DBC depende de esto):
+
+```powershell
+cd ..                       # raíz del laboratorio
+docker compose up -d        # PostgreSQL 18 en localhost:5432
+
+cd roony-jpa
+.\mvnw spring-boot:run      # http://localhost:8080
+```
+
+Configuración (`application.properties`): datasource JDBC a `roony_specification` con usuario `roony`/`roony_dev` y `spring.jpa.hibernate.ddl-auto=update` (crea/actualiza el esquema al arrancar).
+
+## Probar
+
+Con [`filtros-jpa.http`](../filtros-jpa.http) (VS Code REST Client) o por terminal:
+
+```powershell
+curl "http://localhost:8080/api/v1/productos?nombre=notebook"
+curl "http://localhost:8080/api/v1/productos?categoria=Audio&destacado=true"
+curl "http://localhost:8080/api/v1/productos?precioMin=40000&precioMax=100000"
+```
+
+La respuesta siempre excluye los productos sembrados en `BORRADOR` (Notebook HP Pavilion), `AGOTADO` con `stock = 0` (Mini PC Intel NUC, Mousepad XL, …) y `ARCHIVADO` (Audífonos antiguos), por la regla base de `baseFilters()`.

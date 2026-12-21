@@ -1,0 +1,35 @@
+
+@baseUrl = http://localhost:8081/api/v1/productos
+
+### Todos los productos disponibles (según filtros base)
+GET {{baseUrl}}
+
+### Buscar notebooks
+GET {{baseUrl}}?nombre=notebook
+
+### Buscar productos de audio (categoriaId=3 según la siembra de roony-jpa)
+GET {{baseUrl}}?categoriaId=3
+
+### Productos destacados
+GET {{baseUrl}}?destacado=true
+
+### Productos no destacados
+GET {{baseUrl}}?destacado=false
+
+### Precio entre $40.000 y $100.000
+GET {{baseUrl}}?precioMin=40000&precioMax=100000
+
+### Precio mayor a $100.000 (en R2DBC el límite solo es exclusivo: >)
+GET {{baseUrl}}?precioMin=100000
+
+### Precio menor a $50.000 (en R2DBC el límite solo es exclusivo: <)
+GET {{baseUrl}}?precioMax=50000
+
+### Teclados destacados
+GET {{baseUrl}}?nombre=teclado&destacado=true
+
+### Computación (categoriaId=1) entre $100.000 y $600.000
+GET {{baseUrl}}?categoriaId=1&precioMin=100000&precioMax=600000
+
+### Notebooks destacados entre $400.000 y $900.000
+GET {{baseUrl}}?nombre=notebook&precioMin=400000&precioMax=900000&destacado=true

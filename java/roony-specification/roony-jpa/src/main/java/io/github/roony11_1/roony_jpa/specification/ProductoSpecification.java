@@ -1,5 +1,6 @@
 package io.github.roony11_1.roony_jpa.specification;
 
+import java.nio.file.DirectoryStream.Filter;
 import java.util.Objects;
 
 import org.springframework.data.jpa.domain.Specification;
@@ -27,8 +28,8 @@ public class ProductoSpecification
         FilterSpecificationBuilder<Producto> specification = specifications.<Producto>create();
 
         specification
-            .withCondition(new FilterCondition("estado", FilterOperator.EQ, EstadoProducto.PUBLICADO))
-            .withCondition(new FilterCondition("stock", FilterOperator.GT, 0));
+            .withCondition(FilterCondition.where("estado").equalTo(EstadoProducto.PUBLICADO))
+            .withCondition(FilterCondition.where("stock").greaterThan(0));
 
         return specification;
     }
@@ -46,24 +47,24 @@ public class ProductoSpecification
             .withWhen(
                 nombre,
                 s -> !s.isBlank(),
-                value -> new FilterCondition("nombre", FilterOperator.ILIKE, value))
+                value -> FilterCondition.where("nombre").iLike(value))
             .withWhen(
                 categoria,
                 s -> !s.isBlank(),
-                value -> new FilterCondition("categoria.nombre", FilterOperator.EQ, value))
+                value -> FilterCondition.where("categoria.nombre").equalTo(value))
             .withWhen(
                 precioMin != null && precioMax != null,
-                () -> new FilterCondition("precio", FilterOperator.BETWEEN, precioMin, precioMax))
+                () -> FilterCondition.where("precio").between(precioMin, precioMax))
             .withWhen(
                 precioMin != null && precioMax == null,
-                () -> new FilterCondition("precio", FilterOperator.GT, precioMin))
+                () -> FilterCondition.where("precio").greaterThanOrEqualTo(precioMin))
             .withWhen(
                 precioMax != null && precioMin == null,
-                () -> new FilterCondition("precio", FilterOperator.LT, precioMax))
+                () -> FilterCondition.where("precio").lessThanOrEqualTo(precioMax))
             .withWhen(
                 destacado,
                 Objects::nonNull,
-                value -> new FilterCondition("destacado", FilterOperator.EQ, value));
+                value -> FilterCondition.where("destacado").equalTo(value));
 
         return specification.build();
     }

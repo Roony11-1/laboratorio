@@ -1,18 +1,45 @@
 # roony-specification
 
-Librería de filtrado dinámico en Java para Spring Boot (**JPA** y **R2DBC**) con dos servicios de ejemplo (`roony-jpa` y `roony-r2dbc`) que comparten la misma base de datos PostgreSQL (`roony_specification`) y el mismo patrón de arquitectura: **repository + service + builder de filtros**.
+Laboratorio que compara **filtrado dinámico con Spring Data puro** frente a **filtrado dinámico con la librería `roony-specification`**, en los dos stacks de Spring Boot:
+
+| Proyecto | Stack | Patrón de filtro | Versión de la librería |
+| :--- | :--- | :--- | :--- |
+| [`roony-jpa`](roony-jpa/README.md) | Spring MVC + Spring Data JPA (bloqueante) | `ProductoSpecification` → `Specification<Producto>` | `io.github.roony11-1:roony-specification-spring:2.2.1` |
+| [`roony-r2dbc`](roony-r2dbc/README.md) | Spring WebFlux + Spring Data R2DBC (reactivo) | `ProductoCriteria` → `Criteria` | `io.github.roony11-1:roony-specification-r2dbc:2.1.0` |
+
+El ejemplo es el mismo en ambos: un endpoint `GET /api/v1/productos` con filtros opcionales (`nombre`, categoría, `precioMin`, `precioMax`, `destacado`) más dos reglas de negocio que siempre aplican (`estado = PUBLICADO` y `stock > 0`). La documentación completa —**cómo se haría sin la librería, cómo queda con la librería y qué se gana a cambio**— está en el README de cada proyecto:
+
+- 📘 [`roony-jpa/README.md`](roony-jpa/README.md) — comparativa JPA: `CriteriaBuilder` a mano vs `FilterSpecificationBuilder`.
+- 📘 [`roony-r2dbc/README.md`](roony-r2dbc/README.md) — comparativa R2DBC: `Criteria` mutable a mano vs `R2dbcCriteriaBuilder`.
+
+## Versiones usadas (verificadas contra cada `pom.xml`)
+
+| Componente | `roony-jpa` | `roony-r2dbc` |
+| :--- | :--- | :--- |
+| Java | 21 | 21 |
+| Spring Boot (parent) | 4.2.1 | 4.2.1 |
+| Dependencia roony | `roony-specification-spring` **2.2.1** | `roony-specification-r2dbc` **2.1.0** |
+| Transitivas roony (según el POM publicado de cada artefacto) | `roony-specification-jpa` 2.2.1 → `roony-specification-core` 2.1.1 | `roony-specification-core` 2.1.0 |
+| Web | `spring-boot-starter-webmvc` | `spring-boot-starter-webflux` |
+| Datos | `spring-boot-starter-data-jpa` + driver JDBC PostgreSQL | `spring-boot-starter-data-r2dbc` + `r2dbc-postgresql` |
+| Puerto por defecto | `8080` | `8080` (ver nota de puertos abajo) |
+
+> ⚠️ **Las versiones no están alineadas a propósito en este laboratorio** (JPA va en 2.2.1 y R2DBC en 2.1.0), y eso se nota en la API: el core 2.1.1 (JPA) trae la construcción fluida `FilterCondition.where("precio").between(min, max)`, mientras que el core 2.1.0 (R2DBC) todavía usa el constructor `new FilterCondition("precio", FilterOperator.BETWEEN, min, max)`. Cada README de proyecto documenta la sintaxis **exacta de la versión que usa su `pom.xml`**, no una genérica.
 
 ## Base de datos compartida y orden de arranque
 
-Ambos servicios apuntan exactamente a `roony_specification` en `localhost:5432`, pero **no** ambos crean tablas:
+Ambos servicios apuntan a la misma base PostgreSQL (`roony_specification` en `localhost:5432`, credenciales `roony` / `roony_dev`), pero **solo `roony-jpa` crea el esquema**:
 
-1. Levantar PostgreSQL con la base `roony_specification`.
-2. Iniciar **`roony-jpa`** primero (`spring.jpa.hibernate.ddl-auto=update`) para crear y actualizar el esquema (`producto`, `categoria`, etc.).
-3. Iniciar **`roony-r2dbc`** en otro puerto (por ejemplo `8081`, con `spring.sql.init.mode=never`) reutilizando ese esquema.
+1. Levantar PostgreSQL: `docker compose up -d` (imagen `postgres:18`, ver [`docker-compose.yml`](docker-compose.yml)).
+2. Iniciar **`roony-jpa`** primero (`spring.jpa.hibernate.ddl-auto=update`): crea las tablas `producto` y `categoria` y las siembra si están vacías (ver `DataSeeder`).
+3. Iniciar **`roony-r2dbc`** después, reutilizando ese esquema (`spring.sql.init.mode=never`): **no crea tablas ni siembra datos**, solo consulta.
 
-### Configuración
+> **Puertos:** `roony-r2dbc` no define `server.port` en su `application.properties`, así que por defecto también escucha en `8080`. Para correr los dos a la vez, arrancá R2DBC con otro puerto, por ejemplo `--server.port=8081` (o `.\mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`).
 
-`roony-jpa` (`application.properties`):
+### Configuración efectiva
+
+`roony-jpa` (`src/main/resources/application.properties`):
+
 ```properties
 spring.application.name=roony-jpa
 
@@ -26,10 +53,10 @@ spring.jpa.show-sql=true
 spring.jpa.properties.hibernate.format_sql=true
 ```
 
-`roony-r2dbc` (`application.properties`):
+`roony-r2dbc` (`src/main/resources/application.properties`):
+
 ```properties
 spring.application.name=roony-r2dbc
-server.port=8081
 
 spring.r2dbc.url=r2dbc:postgresql://localhost:5432/roony_specification
 spring.r2dbc.username=roony
@@ -39,275 +66,105 @@ spring.sql.init.mode=never
 logging.level.org.springframework.r2dbc=DEBUG
 ```
 
-## Mismo patrón en ambos servicios
+## Mismo patrón, distinta API nativa
 
 | Capa | `roony-jpa` | `roony-r2dbc` |
 | :--- | :--- | :--- |
-| **Builder de filtros** | `ProductoSpecification` (`FilterSpecificationBuilder`) | `ProductoCriteria` (`R2dbcCriteriaBuilder`) |
-| **Service** | `ProductoService` -> `List<Producto>` | `ProductoService` -> `Flux<Producto>` |
-| **Repository** | `IProductoRepository` (`JpaSpecificationExecutor`) | `IProductoRepository` (`R2dbcRepository` + `Criteria` / `R2dbcCriteriaExecutor`) |
-| **Esquema** | Crea/actualiza tablas (`ddl-auto=update`) | Reutiliza tablas (`init.mode=never`) |
-| **Campos** | Soporta navegación/joins (`categoria.nombre`) | Campos/columnas planas (`categoriaId`) |
+| Builder de filtros | `ProductoSpecification` (`FilterSpecificationBuilder` + factory inyectada) | `ProductoCriteria` (`R2dbcCriteriaBuilder` instanciado con `Producto.class`) |
+| Service | `ProductoService` → `List<Producto>` | `ProductoService` → `Flux<Producto>` vía `R2dbcEntityTemplate` |
+| Repository | `IProductoRepository` (`JpaRepository` + `JpaSpecificationExecutor`) | `IProductoRepository` (`R2dbcRepository`, declarado pero **no usado** por el `findAll` filtrado, que usa el template) |
+| Esquema | Crea/actualiza tablas (`ddl-auto=update`) + siembra | Reutiliza tablas (`init.mode=never`), sin siembra |
+| Categoría | Navegable: `categoria.nombre` (join implícito de JPA) | Plana: `categoriaId` → columna `categoria_id` (R2DBC no navega relaciones) |
+| Rango de precio de un solo extremo | Inclusivo: `>= precioMin`, `<= precioMax` | Exclusivo: `> precioMin`, `< precioMax` |
 
----
+La última fila es una **diferencia semántica real entre los dos proyectos** (no de la librería): en el borde, `?precioMin=100000` incluye los productos de $100.000 en JPA pero los excluye en R2DBC. Está señalada en cada README para que nadie la descubra por accidente.
 
-## Comparativa: Spring Data puro vs `roony-specification`
+## Sin librería vs con librería: resumen
 
-### 1. Spring Data JPA puro (sin `roony-specification`)
+El detalle paso a paso, con el código completo de las dos variantes, vive en cada proyecto. La idea central:
 
-Para suplir un endpoint con filtros opcionales (`nombre`, `categoria`, `precioMin`, `precioMax`, `destacado` + base `estado = PUBLICADO` y `stock > 0`), la forma más directa con `Specification<Producto>` sin librería es ir reasignando con `.and(...)` sobre `CriteriaBuilder`:
-
-```java
-public static Specification<Producto> filters(
-    String nombre,
-    String categoria,
-    Integer precioMin,
-    Integer precioMax,
-    Boolean destacado)
-{
-    Specification<Producto> spec = (root, query, cb) -> cb.and(
-        cb.equal(root.get("estado"), EstadoProducto.PUBLICADO),
-        cb.greaterThan(root.get("stock"), 0)
-    );
-
-    if (nombre != null && !nombre.isBlank())
-    {
-        spec = spec.and((root, query, cb) ->
-            cb.like(cb.lower(root.get("nombre")), "%" + nombre.toLowerCase() + "%"));
-    }
-
-    if (categoria != null && !categoria.isBlank())
-    {
-        spec = spec.and((root, query, cb) ->
-            cb.equal(root.get("categoria").get("nombre"), categoria));
-    }
-
-    if (precioMin != null && precioMax != null)
-    {
-        spec = spec.and((root, query, cb) ->
-            cb.between(root.get("precio"), precioMin, precioMax));
-    }
-    else if (precioMin != null)
-    {
-        spec = spec.and((root, query, cb) ->
-            cb.greaterThan(root.get("precio"), precioMin));
-    }
-    else if (precioMax != null)
-    {
-        spec = spec.and((root, query, cb) ->
-            cb.lessThan(root.get("precio"), precioMax));
-    }
-
-    if (destacado != null)
-    {
-        spec = spec.and((root, query, cb) ->
-            cb.equal(root.get("destacado"), destacado));
-    }
-
-    return spec;
-}
-```
-
-### 2. Spring Data R2DBC puro (sin `roony-specification`)
-
-En R2DBC no hay `Specification`, así que la forma más simple es mutar `Criteria` en cascada:
+**Sin `roony-specification`** hay que escribir, por cada stack, la lógica imperativa de "si el parámetro viene, agrego la condición" reasignando sobre la API nativa:
 
 ```java
-public Criteria filters(
-    String nombre,
-    Long categoriaId,
-    Integer precioMin,
-    Integer precioMax,
-    Boolean destacado)
-{
-    Criteria criteria = Criteria.where("estado").is(EstadoProducto.PUBLICADO)
-        .and("stock").greaterThan(0);
+// JPA puro: reasignar la Specification por cada filtro presente
+spec = spec.and((root, query, cb) ->
+    cb.like(cb.lower(root.get("nombre")), "%" + nombre.toLowerCase() + "%"));
 
-    if (nombre != null && !nombre.isBlank())
-    {
-        criteria = criteria.and("nombre").like("%" + nombre + "%").ignoreCase(true);
-    }
-
-    if (categoriaId != null)
-    {
-        criteria = criteria.and("categoria_id").is(categoriaId);
-    }
-
-    if (precioMin != null && precioMax != null)
-    {
-        criteria = criteria.and("precio").between(precioMin, precioMax);
-    }
-    else if (precioMin != null)
-    {
-        criteria = criteria.and("precio").greaterThan(precioMin);
-    }
-    else if (precioMax != null)
-    {
-        criteria = criteria.and("precio").lessThan(precioMax);
-    }
-
-    if (destacado != null)
-    {
-        criteria = criteria.and("destacado").is(destacado);
-    }
-
-    return criteria;
-}
+// R2DBC puro: mutar el Criteria en cascada, acordándose del nombre de columna SQL
+criteria = criteria.and("categoria_id").is(categoriaId);
 ```
 
----
+**Con `roony-specification`** los dos proyectos comparten el mismo vocabulario declarativo —`FilterCondition`, `FilterOperator`/`where(...)`, `withWhen(...)`, `build()`— y el cuerpo de `filters(...)` queda casi idéntico entre JPA y R2DBC (ver los dos READMEs de proyecto para el código exacto de cada versión).
 
-### 3. Con `roony-specification`
+### Qué ganamos
 
-#### En `roony-jpa` (`ProductoSpecification.java`)
+| Ganancia | Sin librería | Con `roony-specification` |
+| :--- | :--- | :--- |
+| Un solo vocabulario para JPA y R2DBC | Dos APIs distintas: lambdas `(root, query, cb) -> ...` vs `Criteria.where(...).and(...)` | `FilterCondition` + `withWhen` en ambos; el método `filters(...)` se copia casi literal entre proyectos |
+| Condiciones opcionales | `if` / `else if` + reasignación mutable (`spec = spec.and(...)`, `criteria = criteria.and(...)`) | Cadena fluida y declarativa: `withWhen(valor, predicado, fábricaDeCondición)` |
+| Detalle SQL / `CriteriaBuilder` | A mano: `cb.lower(...)` + `"%" + x.toLowerCase() + "%"`, `root.get("categoria").get("nombre")`, `categoria_id` vs `categoriaId` | Expresado como datos: `"nombre"` + `ILIKE`, `"categoria.nombre"`, `"categoriaId"`; el adaptador traduce a cada API |
+| Reglas de negocio base | Mezcladas con la construcción del filtro inicial | Aisladas en `baseFilters()` (`estado = PUBLICADO`, `stock > 0`), separadas de los parámetros opcionales |
+| Validación de filtros | Recién al ejecutar SQL (campo inexistente, aridad de `BETWEEN`, etc.) | Al construir: la librería lanza `FilterException` con un `FilterErrorCode` estable (`INVALID_FIELD`, `MISSING_VALUE`, `INVALID_ARITY`, …) |
+| Conversión de valores (R2DBC) | Tal cual llega el parámetro | El builder resuelve el tipo Java de la propiedad vía el mapping context y convierte con `IValueConverter` antes de armar el `Criteria` |
+| Campos anidados (R2DBC) | Fallaría al ejecutar la query | Rechazo explícito y temprano: `FilterException`/`INVALID_FIELD` para cualquier campo con `.` |
 
-```java
-package io.github.roony11_1.roony_jpa.specification;
+### Qué **no** ganamos (límites honestos del laboratorio)
 
-import java.util.Objects;
+- **No reemplaza a Spring Data:** igual hay que exponer el `JpaSpecificationExecutor` / el `R2dbcEntityTemplate`, seguir usando `Specification`/`Criteria` como destino y mapear cada parámetro a un campo.
+- **No agrega paginación ni ordenamiento** en estos ejemplos: ninguno de los dos `filters(...)` recibe `Pageable` ni criterios de orden.
+- **No unifica las versiones por sí solo:** como muestra la tabla de versiones, JPA (2.2.1) y R2DBC (2.1.0) exponen sintaxis de construcción distinta; la unificación es de *vocabulario*, no de *versión*.
+- **No habilita joins en R2DBC:** `categoria.nombre` funciona en JPA; en R2DBC el campo debe ser plano (`categoriaId`) y uno anidado es rechazado con error tipado.
 
-import org.springframework.data.jpa.domain.Specification;
-import org.springframework.stereotype.Component;
+## Operadores (`FilterOperator`, core 2.1.0 / 2.1.1)
 
-import io.github.roony11_1.roony_jpa.models.EstadoProducto;
-import io.github.roony11_1.roony_jpa.models.Producto;
-import io.github.roony11_1.specification.core.filter.FilterCondition;
-import io.github.roony11_1.specification.core.filter.FilterOperator;
-import io.github.roony11_1.specification.spring.FilterSpecificationBuilder;
-import io.github.roony11_1.specification.spring.FilterSpecificationBuilderFactory;
+| Operador | Aridad | Significado | En este laboratorio |
+| :--- | :---: | :--- | :--- |
+| `EQ` | 1 | igual a | `estado`, `categoria.*`, `destacado` |
+| `NE` | 1 | distinto de | — |
+| `LIKE` | 1 | contiene (sensible a mayúsculas) | — |
+| `ILIKE` | 1 | contiene sin distinguir mayúsculas | `nombre` |
+| `GT` / `GTE` | 1 | mayor / mayor o igual que | `stock > 0`; `precioMin` en R2DBC (`GT`) |
+| `LT` / `LTE` | 1 | menor / menor o igual que | `precioMax` en R2DBC (`LT`) |
+| `IN` | 1 (colección) | pertenece a un conjunto | — |
+| `BETWEEN` | 2 | entre mínimo y máximo inclusive | `precioMin` + `precioMax` juntos |
+| `IS_NULL` / `IS_NOT_NULL` | 0 | es nulo / no es nulo | — |
 
-@Component
-public class ProductoSpecification
-{
-    private final FilterSpecificationBuilderFactory specifications;
+## Cómo ejecutar
 
-    public ProductoSpecification(FilterSpecificationBuilderFactory specifications)
-    {
-        this.specifications = specifications;
-    }
+```powershell
+# 1) PostgreSQL
+docker compose up -d
 
-    private FilterSpecificationBuilder<Producto> baseFilters()
-    {
-        FilterSpecificationBuilder<Producto> specification = specifications.<Producto>create();
+# 2) JPA primero (crea el esquema y siembra): http://localhost:8080
+cd roony-jpa
+.\mvnw spring-boot:run
 
-        specification
-            .withCondition(new FilterCondition("estado", FilterOperator.EQ, EstadoProducto.PUBLICADO))
-            .withCondition(new FilterCondition("stock", FilterOperator.GT, 0));
-
-        return specification;
-    }
-
-    public Specification<Producto> filters(
-        String nombre,
-        String categoria,
-        Integer precioMin,
-        Integer precioMax,
-        Boolean destacado)
-    {
-        var specification = baseFilters();
-
-        specification
-            .withWhen(
-                nombre,
-                s -> !s.isBlank(),
-                value -> new FilterCondition("nombre", FilterOperator.ILIKE, value))
-            .withWhen(
-                categoria,
-                s -> !s.isBlank(),
-                value -> new FilterCondition("categoria.nombre", FilterOperator.EQ, value))
-            .withWhen(
-                precioMin != null && precioMax != null,
-                () -> new FilterCondition("precio", FilterOperator.BETWEEN, precioMin, precioMax))
-            .withWhen(
-                precioMin != null && precioMax == null,
-                () -> new FilterCondition("precio", FilterOperator.GT, precioMin))
-            .withWhen(
-                precioMax != null && precioMin == null,
-                () -> new FilterCondition("precio", FilterOperator.LT, precioMax))
-            .withWhen(
-                destacado,
-                Objects::nonNull,
-                value -> new FilterCondition("destacado", FilterOperator.EQ, value));
-
-        return specification.build();
-    }
-}
+# 3) R2DBC después, en otro puerto: http://localhost:8081
+cd ..\roony-r2dbc
+.\mvnw spring-boot:run "-Dspring-boot.run.arguments=--server.port=8081"
 ```
 
-#### En `roony-r2dbc` (`ProductoCriteria.java`)
+## Probar los filtros
 
-```java
-package io.github.roony11_1.roony_r2dbc.criteria;
+- [`filtros-jpa.http`](filtros-jpa.http) — ejemplos contra JPA (`http://localhost:8080/api/v1/productos`), p. ej. `?nombre=notebook`, `?categoria=Audio`, `?precioMin=40000&precioMax=100000`, `?destacado=true`.
+- [`filtros-r2dbc.http`](filtros-r2dbc.http) — los equivalentes contra R2DBC (`http://localhost:8081/...`), con `categoriaId` numérico en vez de nombre de categoría.
 
-import java.util.Objects;
+En ambos casos, recordá que la respuesta **nunca** incluye productos en `BORRADOR`, `AGOTADO` ni `ARCHIVADO`, ni con `stock = 0`: es la regla base de `baseFilters()` (ver los datos de ejemplo en `DataSeeder`, solo en `roony-jpa`).
 
-import org.springframework.data.relational.core.query.Criteria;
-import org.springframework.stereotype.Component;
+## Estructura del laboratorio
 
-import io.github.roony11_1.roony_r2dbc.models.EstadoProducto;
-import io.github.roony11_1.roony_r2dbc.models.Producto;
-import io.github.roony11_1.specification.core.filter.FilterCondition;
-import io.github.roony11_1.specification.core.filter.FilterConditions;
-import io.github.roony11_1.specification.core.filter.FilterOperator;
-import io.github.roony11_1.specification.r2dbc.R2dbcCriteriaBuilder;
-
-@Component
-public class ProductoCriteria
-{
-    private R2dbcCriteriaBuilder baseFilters()
-    {
-        FilterConditions conditions = new FilterConditions();
-        conditions.add(new FilterCondition("estado", FilterOperator.EQ, EstadoProducto.PUBLICADO));
-        conditions.add(new FilterCondition("stock", FilterOperator.GT, 0));
-
-        return new R2dbcCriteriaBuilder(conditions, Producto.class);
-    }
-
-    public Criteria filters(
-        String nombre,
-        Long categoriaId,
-        Integer precioMin,
-        Integer precioMax,
-        Boolean destacado)
-    {
-        var criteria = baseFilters();
-
-        criteria
-            .withWhen(
-                nombre,
-                s -> !s.isBlank(),
-                value -> new FilterCondition("nombre", FilterOperator.ILIKE, value))
-            .withWhen(
-                categoriaId,
-                Objects::nonNull,
-                value -> new FilterCondition("categoriaId", FilterOperator.EQ, value))
-            .withWhen(
-                precioMin != null && precioMax != null,
-                () -> new FilterCondition("precio", FilterOperator.BETWEEN, precioMin, precioMax))
-            .withWhen(
-                precioMin != null && precioMax == null,
-                () -> new FilterCondition("precio", FilterOperator.GT, precioMin))
-            .withWhen(
-                precioMax != null && precioMin == null,
-                () -> new FilterCondition("precio", FilterOperator.LT, precioMax))
-            .withWhen(
-                destacado,
-                Objects::nonNull,
-                value -> new FilterCondition("destacado", FilterOperator.EQ, value));
-
-        return criteria.build();
-    }
-}
 ```
-
----
-
-## Qué cambia y qué mejora al usar `roony-specification`
-
-* **Una sola forma de escribir filtros en los dos stacks:** en Spring Data puro tienes que aprender y mantener dos APIs distintas (`(root, query, cb) -> cb.like(cb.lower(...))` en JPA vs `Criteria.where(...).like(...).ignoreCase(true)` en R2DBC). Con `roony-specification`, el cuerpo de `filters(...)` es casi un copy-paste entre `roony-jpa` y `roony-r2dbc` usando `withWhen`, `FilterCondition` y `FilterOperator`.
-* **Elimina los `if` / `else if` y las reasignaciones mutables:** `spec = spec.and(...)` y `criteria = criteria.and(...)` desaparecen; todo queda en una cadena fluida declarativa.
-* **Desacopla el detalle de SQL / `CriteriaBuilder`:**
-  * En JPA ya no escribes `cb.lower(...)` + `"%" + x.toLowerCase() + "%"` ni `root.get("categoria").get("nombre")` a mano.
-  * En R2DBC ya no tienes que recordar si la columna en SQL es `categoria_id` vs la propiedad Java `categoriaId`: `R2dbcCriteriaBuilder` valida contra `R2dbcMappingContext` y convierte tipos vía `IValueConverter`.
-* **Reglas de negocio en un solo lugar:** tanto en `ProductoSpecification` como en `ProductoCriteria`, `baseFilters()` (`estado = PUBLICADO` y `stock > 0`) queda separado de los parámetros opcionales del endpoint.
-* **Validación y errores consistentes:** `roony-specification` valida campos vacíos, propiedades anidadas no soportadas en R2DBC y valores nulos/aridad (`BETWEEN` exige dos valores), devolviendo `FilterException` con `FilterErrorCode` en vez de fallar recién al ejecutar SQL.
+roony-specification/
+├── README.md              ← este documento (índice + comparativa general)
+├── docker-compose.yml     ← PostgreSQL 18 (base roony_specification)
+├── filtros-jpa.http       ← requests de ejemplo contra roony-jpa
+├── filtros-r2dbc.http     ← requests de ejemplo contra roony-r2dbc
+├── roony-jpa/
+│   ├── README.md          ← doc del proyecto JPA: sin librería vs con librería
+│   ├── pom.xml            ← roony-specification-spring 2.2.1
+│   └── src/main/java/.../specification/ProductoSpecification.java
+└── roony-r2dbc/
+    ├── README.md          ← doc del proyecto R2DBC: sin librería vs con librería
+    ├── pom.xml            ← roony-specification-r2dbc 2.1.0
+    └── src/main/java/.../criteria/ProductoCriteria.java
+```
