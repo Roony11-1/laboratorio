@@ -4,8 +4,8 @@ Laboratorio que compara **filtrado dinámico con Spring Data puro** frente a **f
 
 | Proyecto | Stack | Patrón de filtro | Versión de la librería |
 | :--- | :--- | :--- | :--- |
-| [`roony-jpa`](roony-jpa/README.md) | Spring MVC + Spring Data JPA (bloqueante) | `ProductoSpecification` → `Specification<Producto>` | `io.github.roony11-1:roony-specification-spring:2.4.0` |
-| [`roony-r2dbc`](roony-r2dbc/README.md) | Spring WebFlux + Spring Data R2DBC (reactivo) | `ProductoCriteria` → `Criteria` | `io.github.roony11-1:roony-specification-r2dbc:2.3.0` |
+| [`roony-jpa`](roony-jpa/README.md) | Spring MVC + Spring Data JPA (bloqueante) | `ProductoSpecification` → `Specification<Producto>` | `io.github.roony11-1:roony-specification-spring:2.5.0` |
+| [`roony-r2dbc`](roony-r2dbc/README.md) | Spring WebFlux + Spring Data R2DBC (reactivo) | `ProductoCriteria` → `Criteria` | `io.github.roony11-1:roony-specification-r2dbc:2.4.0` |
 
 El ejemplo es el mismo en ambos: un endpoint `GET /api/v1/productos` con filtros opcionales (`nombre`, categoría, `precioMin`, `precioMax`, `destacado`) más dos reglas de negocio que siempre aplican (`estado = PUBLICADO` y `stock > 0`). La documentación completa —**cómo se haría sin la librería, cómo queda con la librería y qué se gana a cambio**— está en el README de cada proyecto:
 
@@ -18,13 +18,13 @@ El ejemplo es el mismo en ambos: un endpoint `GET /api/v1/productos` con filtros
 | :--- | :--- | :--- |
 | Java | 21 | 21 |
 | Spring Boot (parent) | 4.2.1 | 4.2.1 |
-| Dependencia roony | `roony-specification-spring` **2.4.0** | `roony-specification-r2dbc` **2.3.0** |
-| Transitivas roony (según el POM publicado de cada artefacto) | `roony-specification-jpa` 2.4.0 → `roony-specification-core` 2.3.0 | `roony-specification-core` 2.3.0 |
+| Dependencia roony | `roony-specification-spring` **2.5.0** | `roony-specification-r2dbc` **2.4.0** |
+| Transitivas roony (según el POM publicado de cada artefacto) | `roony-specification-jpa` 2.5.0 → `roony-specification-core` 2.4.0 | `roony-specification-core` 2.4.0 |
 | Web | `spring-boot-starter-webmvc` | `spring-boot-starter-webflux` |
 | Datos | `spring-boot-starter-data-jpa` + driver JDBC PostgreSQL | `spring-boot-starter-data-r2dbc` + `r2dbc-postgresql` |
 | Puerto por defecto | `8080` | `8080` (ver nota de puertos abajo) |
 
-> ℹ️ Ambos proyectos usan ahora el **core 2.3.0** y la **misma capa fluida de alto nivel** (`builder.equalTo(...)`, `iLike(...)`, `between(...)`, `withWhen(valor, (b, valor) -> ...)`) más la allowlist unificada `withFilterable(Producto.class)`. `withCondition(FilterCondition.where(...))` sigue disponible. Los artefactos de cada stack mantienen su propio versionado (Spring/JPA en 2.4.0, R2DBC en 2.3.0), pero comparten core y API del builder.
+> ℹ️ Ambos proyectos usan ahora el **core 2.4.0** y la **misma capa fluida de alto nivel** (`builder.equalTo(...)`, `iLike(...)`, `between(...)`, `withWhen(valor, (b, valor) -> ...)`) más la **allowlist automática** al pasar la clase de entidad directa al builder o a la factoría (`create(Producto.class)`, `new R2dbcCriteriaBuilder(..., Producto.class)`): política `STRICT` por defecto (`@FilterMode`/`@NotFilterable`, override `.policy(FilterPolicy)`), con `withFilterable(Producto.class)` deprecado (`@Deprecated(forRemoval = true)`) pero todavía funcional. `withCondition(FilterCondition.where(...))` sigue disponible. Los artefactos de cada stack mantienen su propio versionado (Spring/JPA en 2.5.0, R2DBC en 2.4.0), pero comparten core y API del builder.
 
 ## Base de datos compartida y orden de arranque
 
@@ -94,7 +94,7 @@ spec = spec.and((root, query, cb) ->
 criteria = criteria.and("categoria_id").is(categoriaId);
 ```
 
-**Con `roony-specification`** los dos proyectos comparten el mismo vocabulario declarativo —el builder fluido (`equalTo`, `iLike`, `between`, `withWhen`, ...) y su allowlist `withFilterable(Clase.class)`— y el cuerpo de `filters(...)` queda casi idéntico entre JPA y R2DBC (ver los dos READMEs de proyecto para el código exacto de cada versión).
+**Con `roony-specification`** los dos proyectos comparten el mismo vocabulario declarativo —el builder fluido (`equalTo`, `iLike`, `between`, `withWhen`, ...) y su allowlist automática al pasar la clase de entidad (`create(Producto.class)`, constructor con `Producto.class`)— y el cuerpo de `filters(...)` queda casi idéntico entre JPA y R2DBC (ver los dos READMEs de proyecto para el código exacto de cada versión).
 
 ### Qué ganamos
 
@@ -112,12 +112,12 @@ criteria = criteria.and("categoria_id").is(categoriaId);
 
 - **No reemplaza a Spring Data:** igual hay que exponer el `JpaSpecificationExecutor` / el `R2dbcEntityTemplate`, seguir usando `Specification`/`Criteria` como destino y mapear cada parámetro a un campo.
 - **No agrega paginación ni ordenamiento** en estos ejemplos: ninguno de los dos `filters(...)` recibe `Pageable` ni criterios de orden.
-- **No unifica el versionado de artefactos por sí solo:** JPA/Spring van en 2.4.0 y R2DBC en 2.3.0, aunque ambos comparten el core 2.3.0 y la misma API fluida del builder.
+- **No unifica el versionado de artefactos por sí solo:** JPA/Spring van en 2.5.0 y R2DBC en 2.4.0, aunque ambos comparten el core 2.4.0 y la misma API fluida del builder.
 - **No habilita joins en R2DBC:** `categoria.nombre` funciona en JPA; en R2DBC el campo debe ser plano (`categoriaId`) y uno anidado es rechazado con error tipado.
 
 ## Seguridad (allowlist): qué pasa si no se configura
 
-Ambos ejemplos configuran la allowlist **siempre**: los campos filtrables están anotados con `@Filterable` en el modelo (`nombre`, `precio`, `stock`, `destacado`, `estado` y la categoría; `sku` y `descripcion` quedan fuera a propósito) y el builder se crea con `withFilterable(Producto.class)` en ambos proyectos (misma firma heredada de `AbstractFilterBuilder`).
+Ambos ejemplos configuran la allowlist **siempre**: los campos filtrables están anotados con `@Filterable` en el modelo (`nombre`, `precio`, `stock`, `destacado`, `estado` y la categoría; `sku` y `descripcion` quedan fuera a propósito) y el builder recibe la **clase de entidad directa** en ambos proyectos (`specifications.create(Producto.class)` en JPA, `new R2dbcCriteriaBuilder(..., Producto.class)` en R2DBC), lo que activa la política `STRICT` por defecto; `withFilterable(Clase.class)` sigue disponible pero deprecado (`@Deprecated(forRemoval = true)`).
 
 El endpoint de demostración `GET /api/v1/productos/generico?campo=…&valor=…` muestra las dos caras:
 
@@ -126,9 +126,9 @@ El endpoint de demostración `GET /api/v1/productos/generico?campo=…&valor=…
 | `/generico?campo=nombre&valor=notebook` | `200` con productos | `nombre` está anotado con `@Filterable` |
 | `/generico?campo=sku&valor=COMP-001` | **`400 INVALID_FIELD`** (debe fallar) | `sku` existe en la entidad pero **no** está anotado: la allowlist lo rechaza al construir la `Specification`/`Criteria`, sin tocar la base |
 
-Si el desarrollador **no** llamara a `withFilterable(...)`, el builder aceptaría cualquier campo, incluido `sku`: el filtro "pasaría" en vez de fallar. Por eso la configuración es obligatoria en estos ejemplos, y hay tests que lo demuestran en ambos proyectos (`ProductoSpecificationSecurityTest`, `ProductoCriteriaSecurityTest`, incluido el caso `sinConfigurarLaSeguridad…_advertencia`).
+Si el desarrollador **no** pasara `Producto.class` al builder/factoría (ni una allowlist explícita), el builder aceptaría cualquier campo, incluido `sku`: el filtro "pasaría" en vez de fallar. Por eso la configuración es obligatoria en estos ejemplos, y hay tests que lo demuestran en ambos proyectos (`ProductoSpecificationSecurityTest`, `ProductoCriteriaSecurityTest`, incluido el caso `sinConfigurarLaSeguridad…_advertencia`).
 
-## Operadores (`FilterOperator`, core 2.3.0)
+## Operadores (`FilterOperator`, core 2.4.0)
 
 | Operador | Aridad | Significado | En este laboratorio |
 | :--- | :---: | :--- | :--- |
@@ -174,10 +174,10 @@ roony-specification/
 ├── filtros-r2dbc.http     ← requests de ejemplo contra roony-r2dbc
 ├── roony-jpa/
 │   ├── README.md          ← doc del proyecto JPA: sin librería vs con librería
-│   ├── pom.xml            ← roony-specification-spring 2.4.0
+│   ├── pom.xml            ← roony-specification-spring 2.5.0
 │   └── src/main/java/.../specification/ProductoSpecification.java
 └── roony-r2dbc/
     ├── README.md          ← doc del proyecto R2DBC: sin librería vs con librería
-    ├── pom.xml            ← roony-specification-r2dbc 2.3.0
+    ├── pom.xml            ← roony-specification-r2dbc 2.4.0
     └── src/main/java/.../criteria/ProductoCriteria.java
 ```

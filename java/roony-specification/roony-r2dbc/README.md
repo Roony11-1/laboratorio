@@ -1,6 +1,6 @@
 # roony-r2dbc — filtrado dinámico con Spring Data R2DBC
 
-Servicio Spring WebFlux + R2DBC que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-r2dbc:2.3.0`**.
+Servicio Spring WebFlux + R2DBC que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-r2dbc:2.4.0`**.
 
 Este documento muestra las dos formas de implementar **el mismo endpoint**: primero con Spring Data R2DBC puro (sin la librería, mutando `Criteria` a mano) y después con `roony-specification`, y cierra con qué se gana a cambio. El código «con librería» es el que está versionado en [`ProductoCriteria.java`](src/main/java/io/github/roony11_1/roony_r2dbc/criteria/ProductoCriteria.java); el «sin librería» es la reconstrucción equivalente usando solo `Criteria`.
 
@@ -10,8 +10,8 @@ Este documento muestra las dos formas de implementar **el mismo endpoint**: prim
 | :--- | :--- |
 | Java | 21 |
 | Spring Boot (parent en `pom.xml`) | 4.2.1 |
-| `io.github.roony11-1:roony-specification-r2dbc` | **2.3.0** |
-| └ `roony-specification-core` (transitiva) | 2.3.0 |
+| `io.github.roony11-1:roony-specification-r2dbc` | **2.4.0** |
+| └ `roony-specification-core` (transitiva) | 2.4.0 |
 | Web | `spring-boot-starter-webflux` (reactivo, `Flux<Producto>`) |
 | Datos | `spring-boot-starter-data-r2dbc` + `r2dbc-postgresql` |
 
@@ -21,11 +21,11 @@ Dependencia declarada en [`pom.xml`](pom.xml):
 <dependency>
     <groupId>io.github.roony11-1</groupId>
     <artifactId>roony-specification-r2dbc</artifactId>
-    <version>2.3.0</version>
+    <version>2.4.0</version>
 </dependency>
 ```
 
-> Nota de API: este proyecto usa ahora el **core 2.3.0** (el mismo que trae `roony-specification-spring:2.4.0` en el proyecto JPA), así que `ProductoCriteria` usa la **capa fluida de alto nivel del builder** (`equalTo`, `iLike`, `between`, `greaterThan`, `lessThan`, `withWhen` compacto) y la allowlist unificada `withFilterable(Producto.class)`. Ambos proyectos comparten la misma API y el mismo vocabulario; `withCondition(FilterCondition.where(...))` sigue disponible.
+> Nota de API: este proyecto usa ahora el **core 2.4.0** (el mismo que trae `roony-specification-spring:2.5.0` en el proyecto JPA), así que `ProductoCriteria` usa la **capa fluida de alto nivel del builder** (`equalTo`, `iLike`, `between`, `greaterThan`, `lessThan`, `withWhen` compacto) y la **allowlist automática** al pasar la clase de entidad en el constructor (`new R2dbcCriteriaBuilder(new FilterConditions(), Producto.class)`): política `STRICT` por defecto, `@FilterMode`/`@NotFilterable` y override `.policy(FilterPolicy)`; `withFilterable(Producto.class)` quedó deprecado (`@Deprecated(forRemoval = true)`) y sigue funcionando. Ambos proyectos comparten la misma API y el mismo vocabulario; `withCondition(FilterCondition.where(...))` sigue disponible.
 
 ## El requisito: un endpoint, filtros opcionales
 
@@ -115,11 +115,10 @@ public class ProductoCriteria
 {
     private R2dbcCriteriaBuilder baseFilters()
     {
-        // Seguridad (allowlist): solo los campos con @Filterable en el
-        // modelo son filtrables. Sin esto, el builder acepta cualquier
-        // campo (ver el endpoint /generico y su ejemplo que falla).
+        // Seguridad (allowlist): la clase de entidad se pasa en el
+        // constructor; el builder aplica STRICT por defecto y solo los campos
+        // con @Filterable en el modelo son filtrables.
         return new R2dbcCriteriaBuilder(new FilterConditions(), Producto.class)
-            .withFilterable(Producto.class)
             .equalTo("estado", EstadoProducto.PUBLICADO)
             .greaterThan("stock", 0);
     }
@@ -181,7 +180,7 @@ public Flux<Producto> findAll(
 
 ## Qué ganamos
 
-| Aspecto | Sin la librería | Con `roony-specification-r2dbc:2.3.0` |
+| Aspecto | Sin la librería | Con `roony-specification-r2dbc:2.4.0` |
 | :--- | :--- | :--- |
 | Guardas opcionales | Un `if` (o `else if`) por filtro, con reasignación `criteria = criteria.and(...)` | Una línea `withWhen(valor, (b, v) -> ...)` por filtro (omite `null` y `String` en blanco) |
 | `ILIKE` de `nombre` | `.like("%" + nombre + "%").ignoreCase(true)` a mano | `b.iLike("nombre", value)`: el builder agrega el `%...%` y el `ignoreCase` |
@@ -198,7 +197,7 @@ public Flux<Producto> findAll(
 - **Sin joins ni navegación:** R2DBC trabaja con campos planos (`categoriaId`). Un `"categoria.nombre"` como en JPA es rechazado con error tipado; habría que aplanar el campo (p. ej. con un alias de columna) antes de filtrar.
 - La librería **no reemplaza** a `R2dbcEntityTemplate` ni al `Query.query(criteria)`: sigue haciendo falta ejecutar el `Criteria` que devuelve `build()`.
 - **Sin paginación ni orden** en este ejemplo: `filters(...)` no recibe criterios de orden ni límites.
-- La capa fluida de alto nivel (`equalTo`, `iLike`, `between`, `withWhen`, ...) y `withFilterable(Class<?>)` requieren el core 2.3.0 (el que traen `r2dbc:2.3.0` y `spring:2.4.0`); con cores anteriores hay que construir `FilterCondition.where(campo)...` o `new FilterCondition(campo, FilterOperator.X, valor)` y pasar `FilterableFields.of(Producto.class)`.
+- La capa fluida de alto nivel (`equalTo`, `iLike`, `between`, `withWhen`, ...), el constructor con la clase de entidad y `policy(FilterPolicy)` requieren el core 2.4.0 (el que traen `r2dbc:2.4.0` y `spring:2.5.0`); con cores anteriores hay que construir `FilterCondition.where(campo)...` o `new FilterCondition(campo, FilterOperator.X, valor)` y pasar `FilterableFields.of(Producto.class)` por `withFilterable(FilterableFields)`.
 
 ## Seguridad: la allowlist y qué pasa si no se configura
 
@@ -207,7 +206,7 @@ public Flux<Producto> findAll(
 - `campo=nombre` → `200`: `nombre` está anotado con `@Filterable`.
 - `campo=sku` → **`400` con `code=INVALID_FIELD`**: `sku` existe en la entidad pero no está anotado; el `Criteria` ni se construye (ver `ProductoCriteriaSecurityTest`).
 
-Si el código **no** llamara a `withFilterable(Producto.class)`, el builder aceptaría `sku` sin problema: por eso en este ejemplo la allowlist se configura siempre en `baseFilters()`. El test `sinConfigurarLaSeguridad…_advertencia` documenta ese riesgo.
+Si el código **no** pasara `Producto.class` al constructor `new R2dbcCriteriaBuilder(new FilterConditions(), Producto.class)` (ni una allowlist explícita), el builder aceptaría `sku` sin problema: por eso en este ejemplo la allowlist se configura siempre en `baseFilters()`. El test `sinConfigurarLaSeguridad…_advertencia` documenta ese riesgo.
 
 ## Arquitectura del proyecto
 
