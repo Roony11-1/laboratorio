@@ -1,6 +1,6 @@
 # roony-r2dbc — filtrado dinámico con Spring Data R2DBC
 
-Servicio Spring WebFlux + R2DBC que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-r2dbc:2.1.1`**.
+Servicio Spring WebFlux + R2DBC que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-r2dbc:2.2.0`**.
 
 Este documento muestra las dos formas de implementar **el mismo endpoint**: primero con Spring Data R2DBC puro (sin la librería, mutando `Criteria` a mano) y después con `roony-specification`, y cierra con qué se gana a cambio. El código «con librería» es el que está versionado en [`ProductoCriteria.java`](src/main/java/io/github/roony11_1/roony_r2dbc/criteria/ProductoCriteria.java); el «sin librería» es la reconstrucción equivalente usando solo `Criteria`.
 
@@ -10,8 +10,8 @@ Este documento muestra las dos formas de implementar **el mismo endpoint**: prim
 | :--- | :--- |
 | Java | 21 |
 | Spring Boot (parent en `pom.xml`) | 4.2.1 |
-| `io.github.roony11-1:roony-specification-r2dbc` | **2.1.1** |
-| └ `roony-specification-core` (transitiva) | 2.1.1 |
+| `io.github.roony11-1:roony-specification-r2dbc` | **2.2.0** |
+| └ `roony-specification-core` (transitiva) | 2.2.0 |
 | Web | `spring-boot-starter-webflux` (reactivo, `Flux<Producto>`) |
 | Datos | `spring-boot-starter-data-r2dbc` + `r2dbc-postgresql` |
 
@@ -21,11 +21,11 @@ Dependencia declarada en [`pom.xml`](pom.xml):
 <dependency>
     <groupId>io.github.roony11-1</groupId>
     <artifactId>roony-specification-r2dbc</artifactId>
-    <version>2.1.1</version>
+    <version>2.2.0</version>
 </dependency>
 ```
 
-> Nota de API: este proyecto usa ahora el **core 2.1.1** (el mismo que trae `roony-specification-spring:2.2.1` en el proyecto JPA), así que `ProductoCriteria` usa la construcción fluida `FilterCondition.where(campo)...` (`.iLike(...)`, `.between(...)`, `.greaterThan(...)`, …). Ambos proyectos comparten la misma sintaxis y el mismo vocabulario (`FilterCondition`/`FilterOperator`/`withWhen`).
+> Nota de API: este proyecto usa ahora el **core 2.2.0** (el mismo que trae `roony-specification-spring:2.3.0` en el proyecto JPA), así que `ProductoCriteria` usa la **capa fluida de alto nivel del builder** (`equalTo`, `iLike`, `between`, `greaterThan`, `lessThan`, `withWhen`) y la allowlist unificada `withFilterable(Producto.class)`. Ambos proyectos comparten la misma API y el mismo vocabulario; `withCondition(FilterCondition.where(...))` sigue disponible.
 
 ## El requisito: un endpoint, filtros opcionales
 
@@ -109,9 +109,7 @@ import org.springframework.stereotype.Component;
 
 import io.github.roony11_1.roony_r2dbc.models.EstadoProducto;
 import io.github.roony11_1.roony_r2dbc.models.Producto;
-import io.github.roony11_1.specification.core.filter.FilterCondition;
 import io.github.roony11_1.specification.core.filter.FilterConditions;
-import io.github.roony11_1.specification.core.filter.FilterableFields;
 import io.github.roony11_1.specification.r2dbc.R2dbcCriteriaBuilder;
 
 @Component
@@ -123,9 +121,9 @@ public class ProductoCriteria
         // modelo son filtrables. Sin esto, el builder acepta cualquier
         // campo (ver el endpoint /generico y su ejemplo que falla).
         return new R2dbcCriteriaBuilder(new FilterConditions(), Producto.class)
-            .withFilterable(FilterableFields.of(Producto.class))
-            .withCondition(FilterCondition.where("estado").equalTo(EstadoProducto.PUBLICADO))
-            .withCondition(FilterCondition.where("stock").greaterThan(0));
+            .withFilterable(Producto.class)
+            .equalTo("estado", EstadoProducto.PUBLICADO)
+            .greaterThan("stock", 0);
     }
 
     public Criteria filters(
@@ -141,32 +139,38 @@ public class ProductoCriteria
             .withWhen(
                 nombre,
                 s -> !s.isBlank(),
-                value -> FilterCondition.where("nombre").iLike(value))
+                (b, value) -> b.iLike("nombre", value))
             .withWhen(
                 categoriaId,
                 Objects::nonNull,
-                value -> FilterCondition.where("categoriaId").equalTo(value))
+                (b, value) -> b.equalTo("categoriaId", value))
             .withWhen(
                 precioMin != null && precioMax != null,
-                () -> FilterCondition.where("precio").between(precioMin, precioMax))
+                b -> b.between("precio", precioMin, precioMax))
             .withWhen(
                 precioMin != null && precioMax == null,
-                () -> FilterCondition.where("precio").greaterThan(precioMin))
+                b -> b.greaterThan("precio", precioMin))
             .withWhen(
                 precioMax != null && precioMin == null,
-                () -> FilterCondition.where("precio").lessThan(precioMax))
+                b -> b.lessThan("precio", precioMax))
             .withWhen(
                 destacado,
                 Objects::nonNull,
-                value -> FilterCondition.where("destacado").equalTo(value));
+                (b, value) -> b.equalTo("destacado", value));
 
         return criteria.build();
     }
 
+    /**
+     * Filtro generico por campo+valor, pensado para demostrar la allowlist:
+     * un campo permitido (p. ej. "nombre") construye el Criteria; uno no
+     * declarado con @Filterable (p. ej. "sku" o "descripcion") es rechazado
+     * al construir con FilterException INVALID_FIELD.
+     */
     public Criteria byField(String field, Object value)
     {
         return baseFilters()
-            .withCondition(FilterCondition.where(field).equalTo(value))
+            .equalTo(field, value)
             .build();
     }
 }
@@ -188,24 +192,24 @@ public Flux<Producto> findAll(
 
 ## Qué ganamos
 
-| Aspecto | Sin la librería | Con `roony-specification-r2dbc:2.1.1` |
+| Aspecto | Sin la librería | Con `roony-specification-r2dbc:2.2.0` |
 | :--- | :--- | :--- |
-| Guardas opcionales | Un `if` (o `else if`) por filtro, con reasignación `criteria = criteria.and(...)` | Una línea `withWhen(valor, predicado, condición)` por filtro, en una sola cadena fluida |
-| `ILIKE` de `nombre` | `.like("%" + nombre + "%").ignoreCase(true)` a mano | `FilterOperator.ILIKE`: el builder agrega el `%...%` y el `ignoreCase` |
+| Guardas opcionales | Un `if` (o `else if`) por filtro, con reasignación `criteria = criteria.and(...)` | Una línea `withWhen(valor, predicado, (b, v) -> ...)` por filtro, en una sola cadena fluida |
+| `ILIKE` de `nombre` | `.like("%" + nombre + "%").ignoreCase(true)` a mano | `b.iLike("nombre", value)`: el builder agrega el `%...%` y el `ignoreCase` |
 | Categoría | Nombre de **columna** SQL: `criteria.and("categoria_id")...` | Nombre de **propiedad Java**: `"categoriaId"`; el builder lo valida contra el mapping de `Producto.class` |
-| Rango de precio | Rama `if/else if/else` con `between`/`greaterThan`/`lessThan` | Tres `withWhen` declarativos (`BETWEEN` / `GT` / `LT`) |
+| Rango de precio | Rama `if/else if/else` con `between`/`greaterThan`/`lessThan` | Tres `withWhen` declarativos (`between` / `greaterThan` / `lessThan`) |
 | Reglas base | Mezcladas en la construcción inicial del `Criteria` | Aisladas en `baseFilters()`, separadas de los parámetros opcionales |
 | Validación de campos | Al ejecutar SQL (columna/propiedad inexistente, tipo incompatible) | Al construir: `R2dbcCriteriaBuilder` resuelve el tipo Java vía `R2dbcMappingContext` y rechaza campos inexistentes con `FilterException`/`INVALID_FIELD` |
 | Campos anidados (`a.b`) | Fallarían contra el mapping plano | Rechazo explícito y temprano: `FilterException` con código `INVALID_FIELD` ("Campo anidado no soportado en R2DBC") |
 | Conversión de valores | Tal cual llega el parámetro | Conversión al tipo de la propiedad con `IValueConverter` (`DefaultValueConverter` por defecto) antes de armar el `Criteria` |
-| Mismo vocabulario que JPA | No: allá `(root, query, cb) -> ...` | Sí: `FilterCondition.where(...)` + `withWhen` + `build()` en ambos |
+| Mismo vocabulario que JPA | No: allá `(root, query, cb) -> ...` | Sí: el mismo builder fluido (`equalTo`, `iLike`, `between`, `withWhen`) + `build()` en ambos |
 
 ### Qué no ganamos
 
 - **Sin joins ni navegación:** R2DBC trabaja con campos planos (`categoriaId`). Un `"categoria.nombre"` como en JPA es rechazado con error tipado; habría que aplanar el campo (p. ej. con un alias de columna) antes de filtrar.
 - La librería **no reemplaza** a `R2dbcEntityTemplate` ni al `Query.query(criteria)`: sigue haciendo falta ejecutar el `Criteria` que devuelve `build()`.
 - **Sin paginación ni orden** en este ejemplo: `filters(...)` no recibe criterios de orden ni límites.
-- La API fluida `where(...)` requiere el core 2.1.1 (el que trae `r2dbc:2.1.1` y `spring:2.2.1`); con cores 2.1.0 hay que volver al constructor `new FilterCondition(campo, FilterOperator.X, valor)`.
+- La capa fluida de alto nivel (`equalTo`, `iLike`, `between`, `withWhen`, ...) y `withFilterable(Class<?>)` requieren el core 2.2.0 (el que traen `r2dbc:2.2.0` y `spring:2.3.0`); con cores anteriores hay que construir `FilterCondition.where(campo)...` o `new FilterCondition(campo, FilterOperator.X, valor)` y pasar `FilterableFields.of(Producto.class)`.
 
 ## Seguridad: la allowlist y qué pasa si no se configura
 
@@ -214,7 +218,7 @@ public Flux<Producto> findAll(
 - `campo=nombre` → `200`: `nombre` está anotado con `@Filterable`.
 - `campo=sku` → **`400` con `code=INVALID_FIELD`**: `sku` existe en la entidad pero no está anotado; el `Criteria` ni se construye (ver `ProductoCriteriaSecurityTest`).
 
-Si el código **no** llamara a `withFilterable(FilterableFields.of(Producto.class))`, el builder aceptaría `sku` sin problema: por eso en este ejemplo la allowlist se configura siempre en `baseFilters()`. El test `sinConfigurarLaSeguridad…_advertencia` documenta ese riesgo.
+Si el código **no** llamara a `withFilterable(Producto.class)`, el builder aceptaría `sku` sin problema: por eso en este ejemplo la allowlist se configura siempre en `baseFilters()`. El test `sinConfigurarLaSeguridad…_advertencia` documenta ese riesgo.
 
 ## Arquitectura del proyecto
 

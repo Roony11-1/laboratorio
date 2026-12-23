@@ -7,9 +7,7 @@ import org.springframework.stereotype.Component;
 
 import io.github.roony11_1.roony_r2dbc.models.EstadoProducto;
 import io.github.roony11_1.roony_r2dbc.models.Producto;
-import io.github.roony11_1.specification.core.filter.FilterCondition;
 import io.github.roony11_1.specification.core.filter.FilterConditions;
-import io.github.roony11_1.specification.core.filter.FilterableFields;
 import io.github.roony11_1.specification.r2dbc.R2dbcCriteriaBuilder;
 
 @Component
@@ -21,9 +19,9 @@ public class ProductoCriteria
         // modelo son filtrables. Sin esto, el builder acepta cualquier
         // campo (ver el endpoint /generico y su ejemplo que falla).
         return new R2dbcCriteriaBuilder(new FilterConditions(), Producto.class)
-            .withFilterable(FilterableFields.of(Producto.class))
-            .withCondition(FilterCondition.where("estado").equalTo(EstadoProducto.PUBLICADO))
-            .withCondition(FilterCondition.where("stock").greaterThan(0));
+            .withFilterable(Producto.class)
+            .equalTo("estado", EstadoProducto.PUBLICADO)
+            .greaterThan("stock", 0);
     }
 
     public Criteria filters(
@@ -39,24 +37,24 @@ public class ProductoCriteria
             .withWhen(
                 nombre,
                 s -> !s.isBlank(),
-                value -> FilterCondition.where("nombre").iLike(value))
+                (b, value) -> b.iLike("nombre", value))
             .withWhen(
                 categoriaId,
                 Objects::nonNull,
-                value -> FilterCondition.where("categoriaId").equalTo(value))
+                (b, value) -> b.equalTo("categoriaId", value))
             .withWhen(
                 precioMin != null && precioMax != null,
-                () -> FilterCondition.where("precio").between(precioMin, precioMax))
+                b -> b.between("precio", precioMin, precioMax))
             .withWhen(
                 precioMin != null && precioMax == null,
-                () -> FilterCondition.where("precio").greaterThan(precioMin))
+                b -> b.greaterThan("precio", precioMin))
             .withWhen(
                 precioMax != null && precioMin == null,
-                () -> FilterCondition.where("precio").lessThan(precioMax))
+                b -> b.lessThan("precio", precioMax))
             .withWhen(
                 destacado,
                 Objects::nonNull,
-                value -> FilterCondition.where("destacado").equalTo(value));
+                (b, value) -> b.equalTo("destacado", value));
 
         return criteria.build();
     }
@@ -70,7 +68,7 @@ public class ProductoCriteria
     public Criteria byField(String field, Object value)
     {
         return baseFilters()
-            .withCondition(FilterCondition.where(field).equalTo(value))
+            .equalTo(field, value)
             .build();
     }
 }
