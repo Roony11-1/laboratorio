@@ -13,11 +13,10 @@ public class ProductoCriteria
 {
     private R2dbcCriteriaBuilder baseFilters()
     {
-        // Seguridad (allowlist): solo los campos con @Filterable en el
-        // modelo son filtrables. Sin esto, el builder acepta cualquier
-        // campo (ver el endpoint /generico y su ejemplo que falla).
+        // Seguridad (allowlist): la clase de entidad se pasa en el
+        // constructor; el builder aplica STRICT por defecto y solo los campos
+        // con @Filterable en el modelo son filtrables.
         return new R2dbcCriteriaBuilder(new FilterConditions(), Producto.class)
-            .withFilterable(Producto.class)
             .equalTo("estado", EstadoProducto.PUBLICADO)
             .greaterThan("stock", 0);
     }

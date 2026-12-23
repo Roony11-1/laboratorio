@@ -20,11 +20,10 @@ public class ProductoSpecification
 
     private FilterSpecificationBuilder<Producto> baseFilters()
     {
-        // Seguridad (allowlist): solo los campos con @Filterable en el
-        // modelo son filtrables. Sin esto, el builder acepta cualquier
-        // campo (ver el endpoint /generico y su ejemplo que falla).
-        return specifications.<Producto>create()
-            .withFilterable(Producto.class)
+        // Seguridad (allowlist): la clase de entidad se pasa directa a la
+        // factoria; el builder aplica STRICT por defecto y solo los campos
+        // con @Filterable en el modelo son filtrables.
+        return specifications.create(Producto.class)
             .equalTo("estado", EstadoProducto.PUBLICADO)
             .greaterThan("stock", 0);
     }

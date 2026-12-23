@@ -13,9 +13,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Demuestra la allowlist (@Filterable) en el ejemplo R2DBC:
- * con seguridad configurada, un campo no declarado es rechazado al
- * construir el Criteria; sin configurarla, el builder lo acepta
- * (por eso el ejemplo siempre llama a withFilterable(...)).
+ * cuando la clase de entidad se pasa al constructor del builder, un campo
+ * no declarado es rechazado al construir el Criteria; si no se pasa la
+ * clase ni una allowlist explícita, el builder acepta cualquier campo
+ * (por eso el ejemplo usa new R2dbcCriteriaBuilder(..., Producto.class)).
  */
 class ProductoCriteriaSecurityTest
 {
@@ -51,9 +52,10 @@ class ProductoCriteriaSecurityTest
     @Test
     void sinConfigurarLaSeguridadElBuilderAceptaCualquierCampo_advertencia()
     {
-        // Esto es exactamente el riesgo: sin withFilterable(...) no hay
-        // allowlist y la condicion sobre 'sku' se construye sin problema.
-        // El ejemplo NO hace esto: ProductoCriteria siempre la configura.
+        // Esto es exactamente el riesgo: si no se pasa la clase de entidad
+        // al constructor ni withFilterable(...), no hay allowlist y la
+        // condicion sobre 'sku' se construye sin problema.
+        // El ejemplo NO hace esto: ProductoCriteria siempre pasa Producto.class.
         var criteriaSinSeguridad = new R2dbcCriteriaBuilder()
             .withCondition(FilterCondition.where("sku").equalTo("COMP-001"))
             .build();

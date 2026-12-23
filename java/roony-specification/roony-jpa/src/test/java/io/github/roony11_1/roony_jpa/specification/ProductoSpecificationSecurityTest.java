@@ -16,9 +16,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Demuestra la allowlist (@Filterable) en el ejemplo JPA:
- * con seguridad configurada, un campo no declarado es rechazado al
- * construir la Specification; sin configurarla, el builder lo acepta
- * (por eso el ejemplo siempre llama a withFilterable(Producto.class)).
+ * cuando la clase de entidad se pasa al builder (create(Producto.class)),
+ * un campo no declarado es rechazado al construir la Specification; si no
+ * se pasa la clase ni una allowlist explícita, el builder acepta cualquier
+ * campo (por eso el ejemplo siempre llama a create(Producto.class)).
  */
 class ProductoSpecificationSecurityTest
 {
@@ -54,9 +55,10 @@ class ProductoSpecificationSecurityTest
     @Test
     void sinConfigurarLaSeguridadElBuilderAceptaCualquierCampo_advertencia()
     {
-        // Esto es exactamente el riesgo: sin withFilterable(...) no hay
-        // allowlist y la condicion sobre 'sku' se construye sin problema.
-        // El ejemplo NO hace esto: ProductoSpecification siempre la configura.
+        // Esto es exactamente el riesgo: si no se pasa la clase de entidad
+        // (create() sin Class) ni withFilterable(...), no hay allowlist y la
+        // condicion sobre 'sku' se construye sin problema.
+        // El ejemplo NO hace esto: ProductoSpecification usa create(Producto.class).
         FilterSpecificationBuilder<Producto> builder = new FilterSpecificationBuilderFactory().create();
 
         Specification<Producto> spec = builder
