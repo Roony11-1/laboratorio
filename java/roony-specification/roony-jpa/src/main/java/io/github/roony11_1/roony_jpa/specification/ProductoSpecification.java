@@ -1,7 +1,5 @@
 package io.github.roony11_1.roony_jpa.specification;
 
-import java.util.Objects;
-
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
 
@@ -41,14 +39,8 @@ public class ProductoSpecification
         var specification = baseFilters();
 
         specification
-            .withWhen(
-                nombre,
-                s -> !s.isBlank(),
-                (b, value) -> b.iLike("nombre", value))
-            .withWhen(
-                categoria,
-                s -> !s.isBlank(),
-                (b, value) -> b.equalTo("categoria.nombre", value))
+            .withWhen(nombre, (b, value) -> b.iLike("nombre", value))
+            .withWhen(categoria, (b, value) -> b.equalTo("categoria.nombre", value))
             .withWhen(
                 precioMin != null && precioMax != null,
                 b -> b.between("precio", precioMin, precioMax))
@@ -58,10 +50,7 @@ public class ProductoSpecification
             .withWhen(
                 precioMax != null && precioMin == null,
                 b -> b.lessThanOrEqualTo("precio", precioMax))
-            .withWhen(
-                destacado,
-                Objects::nonNull,
-                (b, value) -> b.equalTo("destacado", value));
+            .withWhen(destacado, (b, value) -> b.equalTo("destacado", value));
 
         return specification.build();
     }

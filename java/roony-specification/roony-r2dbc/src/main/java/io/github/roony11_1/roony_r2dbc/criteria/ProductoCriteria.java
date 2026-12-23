@@ -1,7 +1,5 @@
 package io.github.roony11_1.roony_r2dbc.criteria;
 
-import java.util.Objects;
-
 import org.springframework.data.relational.core.query.Criteria;
 import org.springframework.stereotype.Component;
 
@@ -34,14 +32,8 @@ public class ProductoCriteria
         var criteria = baseFilters();
 
         criteria
-            .withWhen(
-                nombre,
-                s -> !s.isBlank(),
-                (b, value) -> b.iLike("nombre", value))
-            .withWhen(
-                categoriaId,
-                Objects::nonNull,
-                (b, value) -> b.equalTo("categoriaId", value))
+            .withWhen(nombre, (b, value) -> b.iLike("nombre", value))
+            .withWhen(categoriaId, (b, value) -> b.equalTo("categoriaId", value))
             .withWhen(
                 precioMin != null && precioMax != null,
                 b -> b.between("precio", precioMin, precioMax))
@@ -51,10 +43,7 @@ public class ProductoCriteria
             .withWhen(
                 precioMax != null && precioMin == null,
                 b -> b.lessThan("precio", precioMax))
-            .withWhen(
-                destacado,
-                Objects::nonNull,
-                (b, value) -> b.equalTo("destacado", value));
+            .withWhen(destacado, (b, value) -> b.equalTo("destacado", value));
 
         return criteria.build();
     }

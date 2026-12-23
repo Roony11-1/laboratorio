@@ -1,6 +1,6 @@
 # roony-r2dbc — filtrado dinámico con Spring Data R2DBC
 
-Servicio Spring WebFlux + R2DBC que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-r2dbc:2.2.0`**.
+Servicio Spring WebFlux + R2DBC que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-r2dbc:2.3.0`**.
 
 Este documento muestra las dos formas de implementar **el mismo endpoint**: primero con Spring Data R2DBC puro (sin la librería, mutando `Criteria` a mano) y después con `roony-specification`, y cierra con qué se gana a cambio. El código «con librería» es el que está versionado en [`ProductoCriteria.java`](src/main/java/io/github/roony11_1/roony_r2dbc/criteria/ProductoCriteria.java); el «sin librería» es la reconstrucción equivalente usando solo `Criteria`.
 
@@ -10,8 +10,8 @@ Este documento muestra las dos formas de implementar **el mismo endpoint**: prim
 | :--- | :--- |
 | Java | 21 |
 | Spring Boot (parent en `pom.xml`) | 4.2.1 |
-| `io.github.roony11-1:roony-specification-r2dbc` | **2.2.0** |
-| └ `roony-specification-core` (transitiva) | 2.2.0 |
+| `io.github.roony11-1:roony-specification-r2dbc` | **2.3.0** |
+| └ `roony-specification-core` (transitiva) | 2.3.0 |
 | Web | `spring-boot-starter-webflux` (reactivo, `Flux<Producto>`) |
 | Datos | `spring-boot-starter-data-r2dbc` + `r2dbc-postgresql` |
 
@@ -21,11 +21,11 @@ Dependencia declarada en [`pom.xml`](pom.xml):
 <dependency>
     <groupId>io.github.roony11-1</groupId>
     <artifactId>roony-specification-r2dbc</artifactId>
-    <version>2.2.0</version>
+    <version>2.3.0</version>
 </dependency>
 ```
 
-> Nota de API: este proyecto usa ahora el **core 2.2.0** (el mismo que trae `roony-specification-spring:2.3.0` en el proyecto JPA), así que `ProductoCriteria` usa la **capa fluida de alto nivel del builder** (`equalTo`, `iLike`, `between`, `greaterThan`, `lessThan`, `withWhen`) y la allowlist unificada `withFilterable(Producto.class)`. Ambos proyectos comparten la misma API y el mismo vocabulario; `withCondition(FilterCondition.where(...))` sigue disponible.
+> Nota de API: este proyecto usa ahora el **core 2.3.0** (el mismo que trae `roony-specification-spring:2.4.0` en el proyecto JPA), así que `ProductoCriteria` usa la **capa fluida de alto nivel del builder** (`equalTo`, `iLike`, `between`, `greaterThan`, `lessThan`, `withWhen` compacto) y la allowlist unificada `withFilterable(Producto.class)`. Ambos proyectos comparten la misma API y el mismo vocabulario; `withCondition(FilterCondition.where(...))` sigue disponible.
 
 ## El requisito: un endpoint, filtros opcionales
 
@@ -102,8 +102,6 @@ Lo que hay que mantener por cada endpoint nuevo: las guardas de nulidad/vacío, 
 ```java
 package io.github.roony11_1.roony_r2dbc.criteria;
 
-import java.util.Objects;
-
 import org.springframework.data.relational.core.query.Criteria;
 import org.springframework.stereotype.Component;
 
@@ -136,14 +134,8 @@ public class ProductoCriteria
         var criteria = baseFilters();
 
         criteria
-            .withWhen(
-                nombre,
-                s -> !s.isBlank(),
-                (b, value) -> b.iLike("nombre", value))
-            .withWhen(
-                categoriaId,
-                Objects::nonNull,
-                (b, value) -> b.equalTo("categoriaId", value))
+            .withWhen(nombre, (b, value) -> b.iLike("nombre", value))
+            .withWhen(categoriaId, (b, value) -> b.equalTo("categoriaId", value))
             .withWhen(
                 precioMin != null && precioMax != null,
                 b -> b.between("precio", precioMin, precioMax))
@@ -153,10 +145,7 @@ public class ProductoCriteria
             .withWhen(
                 precioMax != null && precioMin == null,
                 b -> b.lessThan("precio", precioMax))
-            .withWhen(
-                destacado,
-                Objects::nonNull,
-                (b, value) -> b.equalTo("destacado", value));
+            .withWhen(destacado, (b, value) -> b.equalTo("destacado", value));
 
         return criteria.build();
     }
@@ -192,9 +181,9 @@ public Flux<Producto> findAll(
 
 ## Qué ganamos
 
-| Aspecto | Sin la librería | Con `roony-specification-r2dbc:2.2.0` |
+| Aspecto | Sin la librería | Con `roony-specification-r2dbc:2.3.0` |
 | :--- | :--- | :--- |
-| Guardas opcionales | Un `if` (o `else if`) por filtro, con reasignación `criteria = criteria.and(...)` | Una línea `withWhen(valor, predicado, (b, v) -> ...)` por filtro, en una sola cadena fluida |
+| Guardas opcionales | Un `if` (o `else if`) por filtro, con reasignación `criteria = criteria.and(...)` | Una línea `withWhen(valor, (b, v) -> ...)` por filtro (omite `null` y `String` en blanco) |
 | `ILIKE` de `nombre` | `.like("%" + nombre + "%").ignoreCase(true)` a mano | `b.iLike("nombre", value)`: el builder agrega el `%...%` y el `ignoreCase` |
 | Categoría | Nombre de **columna** SQL: `criteria.and("categoria_id")...` | Nombre de **propiedad Java**: `"categoriaId"`; el builder lo valida contra el mapping de `Producto.class` |
 | Rango de precio | Rama `if/else if/else` con `between`/`greaterThan`/`lessThan` | Tres `withWhen` declarativos (`between` / `greaterThan` / `lessThan`) |
@@ -209,7 +198,7 @@ public Flux<Producto> findAll(
 - **Sin joins ni navegación:** R2DBC trabaja con campos planos (`categoriaId`). Un `"categoria.nombre"` como en JPA es rechazado con error tipado; habría que aplanar el campo (p. ej. con un alias de columna) antes de filtrar.
 - La librería **no reemplaza** a `R2dbcEntityTemplate` ni al `Query.query(criteria)`: sigue haciendo falta ejecutar el `Criteria` que devuelve `build()`.
 - **Sin paginación ni orden** en este ejemplo: `filters(...)` no recibe criterios de orden ni límites.
-- La capa fluida de alto nivel (`equalTo`, `iLike`, `between`, `withWhen`, ...) y `withFilterable(Class<?>)` requieren el core 2.2.0 (el que traen `r2dbc:2.2.0` y `spring:2.3.0`); con cores anteriores hay que construir `FilterCondition.where(campo)...` o `new FilterCondition(campo, FilterOperator.X, valor)` y pasar `FilterableFields.of(Producto.class)`.
+- La capa fluida de alto nivel (`equalTo`, `iLike`, `between`, `withWhen`, ...) y `withFilterable(Class<?>)` requieren el core 2.3.0 (el que traen `r2dbc:2.3.0` y `spring:2.4.0`); con cores anteriores hay que construir `FilterCondition.where(campo)...` o `new FilterCondition(campo, FilterOperator.X, valor)` y pasar `FilterableFields.of(Producto.class)`.
 
 ## Seguridad: la allowlist y qué pasa si no se configura
 
