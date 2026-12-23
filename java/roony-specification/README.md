@@ -5,7 +5,7 @@ Laboratorio que compara **filtrado dinámico con Spring Data puro** frente a **f
 | Proyecto | Stack | Patrón de filtro | Versión de la librería |
 | :--- | :--- | :--- | :--- |
 | [`roony-jpa`](roony-jpa/README.md) | Spring MVC + Spring Data JPA (bloqueante) | `ProductoSpecification` → `Specification<Producto>` | `io.github.roony11-1:roony-specification-spring:2.2.1` |
-| [`roony-r2dbc`](roony-r2dbc/README.md) | Spring WebFlux + Spring Data R2DBC (reactivo) | `ProductoCriteria` → `Criteria` | `io.github.roony11-1:roony-specification-r2dbc:2.1.0` |
+| [`roony-r2dbc`](roony-r2dbc/README.md) | Spring WebFlux + Spring Data R2DBC (reactivo) | `ProductoCriteria` → `Criteria` | `io.github.roony11-1:roony-specification-r2dbc:2.1.1` |
 
 El ejemplo es el mismo en ambos: un endpoint `GET /api/v1/productos` con filtros opcionales (`nombre`, categoría, `precioMin`, `precioMax`, `destacado`) más dos reglas de negocio que siempre aplican (`estado = PUBLICADO` y `stock > 0`). La documentación completa —**cómo se haría sin la librería, cómo queda con la librería y qué se gana a cambio**— está en el README de cada proyecto:
 
@@ -18,13 +18,13 @@ El ejemplo es el mismo en ambos: un endpoint `GET /api/v1/productos` con filtros
 | :--- | :--- | :--- |
 | Java | 21 | 21 |
 | Spring Boot (parent) | 4.2.1 | 4.2.1 |
-| Dependencia roony | `roony-specification-spring` **2.2.1** | `roony-specification-r2dbc` **2.1.0** |
-| Transitivas roony (según el POM publicado de cada artefacto) | `roony-specification-jpa` 2.2.1 → `roony-specification-core` 2.1.1 | `roony-specification-core` 2.1.0 |
+| Dependencia roony | `roony-specification-spring` **2.2.1** | `roony-specification-r2dbc` **2.1.1** |
+| Transitivas roony (según el POM publicado de cada artefacto) | `roony-specification-jpa` 2.2.1 → `roony-specification-core` 2.1.1 | `roony-specification-core` 2.1.1 |
 | Web | `spring-boot-starter-webmvc` | `spring-boot-starter-webflux` |
 | Datos | `spring-boot-starter-data-jpa` + driver JDBC PostgreSQL | `spring-boot-starter-data-r2dbc` + `r2dbc-postgresql` |
 | Puerto por defecto | `8080` | `8080` (ver nota de puertos abajo) |
 
-> ⚠️ **Las versiones no están alineadas a propósito en este laboratorio** (JPA va en 2.2.1 y R2DBC en 2.1.0), y eso se nota en la API: el core 2.1.1 (JPA) trae la construcción fluida `FilterCondition.where("precio").between(min, max)`, mientras que el core 2.1.0 (R2DBC) todavía usa el constructor `new FilterCondition("precio", FilterOperator.BETWEEN, min, max)`. Cada README de proyecto documenta la sintaxis **exacta de la versión que usa su `pom.xml`**, no una genérica.
+> ℹ️ Ambos proyectos usan ahora el **core 2.1.1**, así que la construcción fluida `FilterCondition.where("precio").between(min, max)` está disponible en los dos. Los artefactos de cada stack mantienen su propio versionado (Spring/JPA en 2.2.1, R2DBC en 2.1.1), pero comparten core y esa es la paridad que importa acá.
 
 ## Base de datos compartida y orden de arranque
 
@@ -112,10 +112,23 @@ criteria = criteria.and("categoria_id").is(categoriaId);
 
 - **No reemplaza a Spring Data:** igual hay que exponer el `JpaSpecificationExecutor` / el `R2dbcEntityTemplate`, seguir usando `Specification`/`Criteria` como destino y mapear cada parámetro a un campo.
 - **No agrega paginación ni ordenamiento** en estos ejemplos: ninguno de los dos `filters(...)` recibe `Pageable` ni criterios de orden.
-- **No unifica las versiones por sí solo:** como muestra la tabla de versiones, JPA (2.2.1) y R2DBC (2.1.0) exponen sintaxis de construcción distinta; la unificación es de *vocabulario*, no de *versión*.
+- **No unifica el versionado de artefactos por sí solo:** JPA/Spring van en 2.2.1 y R2DBC en 2.1.1, aunque ambos comparten el core 2.1.1 y la misma sintaxis fluida.
 - **No habilita joins en R2DBC:** `categoria.nombre` funciona en JPA; en R2DBC el campo debe ser plano (`categoriaId`) y uno anidado es rechazado con error tipado.
 
-## Operadores (`FilterOperator`, core 2.1.0 / 2.1.1)
+## Seguridad (allowlist): qué pasa si no se configura
+
+Ambos ejemplos configuran la allowlist **siempre**: los campos filtrables están anotados con `@Filterable` en el modelo (`nombre`, `precio`, `stock`, `destacado`, `estado` y la categoría; `sku` y `descripcion` quedan fuera a propósito) y el builder se crea con `withFilterable(Producto.class)` en JPA o `withFilterable(FilterableFields.of(Producto.class))` en R2DBC.
+
+El endpoint de demostración `GET /api/v1/productos/generico?campo=…&valor=…` muestra las dos caras:
+
+| Request | Resultado | Por qué |
+| :--- | :--- | :--- |
+| `/generico?campo=nombre&valor=notebook` | `200` con productos | `nombre` está anotado con `@Filterable` |
+| `/generico?campo=sku&valor=COMP-001` | **`400 INVALID_FIELD`** (debe fallar) | `sku` existe en la entidad pero **no** está anotado: la allowlist lo rechaza al construir la `Specification`/`Criteria`, sin tocar la base |
+
+Si el desarrollador **no** llamara a `withFilterable(...)`, el builder aceptaría cualquier campo, incluido `sku`: el filtro "pasaría" en vez de fallar. Por eso la configuración es obligatoria en estos ejemplos, y hay tests que lo demuestran en ambos proyectos (`ProductoSpecificationSecurityTest`, `ProductoCriteriaSecurityTest`, incluido el caso `sinConfigurarLaSeguridad…_advertencia`).
+
+## Operadores (`FilterOperator`, core 2.1.1)
 
 | Operador | Aridad | Significado | En este laboratorio |
 | :--- | :---: | :--- | :--- |
@@ -123,8 +136,8 @@ criteria = criteria.and("categoria_id").is(categoriaId);
 | `NE` | 1 | distinto de | — |
 | `LIKE` | 1 | contiene (sensible a mayúsculas) | — |
 | `ILIKE` | 1 | contiene sin distinguir mayúsculas | `nombre` |
-| `GT` / `GTE` | 1 | mayor / mayor o igual que | `stock > 0`; `precioMin` en R2DBC (`GT`) |
-| `LT` / `LTE` | 1 | menor / menor o igual que | `precioMax` en R2DBC (`LT`) |
+| `GT` / `GTE` | 1 | mayor / mayor o igual que | `stock > 0`; `precioMin` en R2DBC (`GT`) y JPA (`GTE`) |
+| `LT` / `LTE` | 1 | menor / menor o igual que | `precioMax` en R2DBC (`LT`) y JPA (`LTE`) |
 | `IN` | 1 (colección) | pertenece a un conjunto | — |
 | `BETWEEN` | 2 | entre mínimo y máximo inclusive | `precioMin` + `precioMax` juntos |
 | `IS_NULL` / `IS_NOT_NULL` | 0 | es nulo / no es nulo | — |
@@ -165,6 +178,6 @@ roony-specification/
 │   └── src/main/java/.../specification/ProductoSpecification.java
 └── roony-r2dbc/
     ├── README.md          ← doc del proyecto R2DBC: sin librería vs con librería
-    ├── pom.xml            ← roony-specification-r2dbc 2.1.0
+    ├── pom.xml            ← roony-specification-r2dbc 2.1.1
     └── src/main/java/.../criteria/ProductoCriteria.java
 ```

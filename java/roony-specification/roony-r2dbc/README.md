@@ -1,6 +1,6 @@
 # roony-r2dbc — filtrado dinámico con Spring Data R2DBC
 
-Servicio Spring WebFlux + R2DBC que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-r2dbc:2.1.0`**.
+Servicio Spring WebFlux + R2DBC que expone `GET /api/v1/productos` con filtros dinámicos opcionales, implementado con la librería **`io.github.roony11-1:roony-specification-r2dbc:2.1.1`**.
 
 Este documento muestra las dos formas de implementar **el mismo endpoint**: primero con Spring Data R2DBC puro (sin la librería, mutando `Criteria` a mano) y después con `roony-specification`, y cierra con qué se gana a cambio. El código «con librería» es el que está versionado en [`ProductoCriteria.java`](src/main/java/io/github/roony11_1/roony_r2dbc/criteria/ProductoCriteria.java); el «sin librería» es la reconstrucción equivalente usando solo `Criteria`.
 
@@ -10,8 +10,8 @@ Este documento muestra las dos formas de implementar **el mismo endpoint**: prim
 | :--- | :--- |
 | Java | 21 |
 | Spring Boot (parent en `pom.xml`) | 4.2.1 |
-| `io.github.roony11-1:roony-specification-r2dbc` | **2.1.0** |
-| └ `roony-specification-core` (transitiva) | 2.1.0 |
+| `io.github.roony11-1:roony-specification-r2dbc` | **2.1.1** |
+| └ `roony-specification-core` (transitiva) | 2.1.1 |
 | Web | `spring-boot-starter-webflux` (reactivo, `Flux<Producto>`) |
 | Datos | `spring-boot-starter-data-r2dbc` + `r2dbc-postgresql` |
 
@@ -21,11 +21,11 @@ Dependencia declarada en [`pom.xml`](pom.xml):
 <dependency>
     <groupId>io.github.roony11-1</groupId>
     <artifactId>roony-specification-r2dbc</artifactId>
-    <version>2.1.0</version>
+    <version>2.1.1</version>
 </dependency>
 ```
 
-> Nota de API: el core 2.1.0 **todavía no** trae la construcción fluida `FilterCondition.where(campo)...` (llega en el core 2.1.1 que usa el proyecto JPA con `spring:2.2.1`). Por eso `ProductoCriteria` construye con `new FilterCondition(campo, FilterOperator.X, valor)`. Mismo vocabulario (`FilterCondition`/`FilterOperator`/`withWhen`), distinta sintaxis de construcción según la versión.
+> Nota de API: este proyecto usa ahora el **core 2.1.1** (el mismo que trae `roony-specification-spring:2.2.1` en el proyecto JPA), así que `ProductoCriteria` usa la construcción fluida `FilterCondition.where(campo)...` (`.iLike(...)`, `.between(...)`, `.greaterThan(...)`, …). Ambos proyectos comparten la misma sintaxis y el mismo vocabulario (`FilterCondition`/`FilterOperator`/`withWhen`).
 
 ## El requisito: un endpoint, filtros opcionales
 
@@ -111,7 +111,7 @@ import io.github.roony11_1.roony_r2dbc.models.EstadoProducto;
 import io.github.roony11_1.roony_r2dbc.models.Producto;
 import io.github.roony11_1.specification.core.filter.FilterCondition;
 import io.github.roony11_1.specification.core.filter.FilterConditions;
-import io.github.roony11_1.specification.core.filter.FilterOperator;
+import io.github.roony11_1.specification.core.filter.FilterableFields;
 import io.github.roony11_1.specification.r2dbc.R2dbcCriteriaBuilder;
 
 @Component
@@ -119,11 +119,13 @@ public class ProductoCriteria
 {
     private R2dbcCriteriaBuilder baseFilters()
     {
-        FilterConditions conditions = new FilterConditions();
-        conditions.add(new FilterCondition("estado", FilterOperator.EQ, EstadoProducto.PUBLICADO));
-        conditions.add(new FilterCondition("stock", FilterOperator.GT, 0));
-
-        return new R2dbcCriteriaBuilder(conditions, Producto.class);
+        // Seguridad (allowlist): solo los campos con @Filterable en el
+        // modelo son filtrables. Sin esto, el builder acepta cualquier
+        // campo (ver el endpoint /generico y su ejemplo que falla).
+        return new R2dbcCriteriaBuilder(new FilterConditions(), Producto.class)
+            .withFilterable(FilterableFields.of(Producto.class))
+            .withCondition(FilterCondition.where("estado").equalTo(EstadoProducto.PUBLICADO))
+            .withCondition(FilterCondition.where("stock").greaterThan(0));
     }
 
     public Criteria filters(
@@ -139,26 +141,33 @@ public class ProductoCriteria
             .withWhen(
                 nombre,
                 s -> !s.isBlank(),
-                value -> new FilterCondition("nombre", FilterOperator.ILIKE, value))
+                value -> FilterCondition.where("nombre").iLike(value))
             .withWhen(
                 categoriaId,
                 Objects::nonNull,
-                value -> new FilterCondition("categoriaId", FilterOperator.EQ, value))
+                value -> FilterCondition.where("categoriaId").equalTo(value))
             .withWhen(
                 precioMin != null && precioMax != null,
-                () -> new FilterCondition("precio", FilterOperator.BETWEEN, precioMin, precioMax))
+                () -> FilterCondition.where("precio").between(precioMin, precioMax))
             .withWhen(
                 precioMin != null && precioMax == null,
-                () -> new FilterCondition("precio", FilterOperator.GT, precioMin))
+                () -> FilterCondition.where("precio").greaterThan(precioMin))
             .withWhen(
                 precioMax != null && precioMin == null,
-                () -> new FilterCondition("precio", FilterOperator.LT, precioMax))
+                () -> FilterCondition.where("precio").lessThan(precioMax))
             .withWhen(
                 destacado,
                 Objects::nonNull,
-                value -> new FilterCondition("destacado", FilterOperator.EQ, value));
+                value -> FilterCondition.where("destacado").equalTo(value));
 
         return criteria.build();
+    }
+
+    public Criteria byField(String field, Object value)
+    {
+        return baseFilters()
+            .withCondition(FilterCondition.where(field).equalTo(value))
+            .build();
     }
 }
 ```
@@ -179,7 +188,7 @@ public Flux<Producto> findAll(
 
 ## Qué ganamos
 
-| Aspecto | Sin la librería | Con `roony-specification-r2dbc:2.1.0` |
+| Aspecto | Sin la librería | Con `roony-specification-r2dbc:2.1.1` |
 | :--- | :--- | :--- |
 | Guardas opcionales | Un `if` (o `else if`) por filtro, con reasignación `criteria = criteria.and(...)` | Una línea `withWhen(valor, predicado, condición)` por filtro, en una sola cadena fluida |
 | `ILIKE` de `nombre` | `.like("%" + nombre + "%").ignoreCase(true)` a mano | `FilterOperator.ILIKE`: el builder agrega el `%...%` y el `ignoreCase` |
@@ -189,20 +198,29 @@ public Flux<Producto> findAll(
 | Validación de campos | Al ejecutar SQL (columna/propiedad inexistente, tipo incompatible) | Al construir: `R2dbcCriteriaBuilder` resuelve el tipo Java vía `R2dbcMappingContext` y rechaza campos inexistentes con `FilterException`/`INVALID_FIELD` |
 | Campos anidados (`a.b`) | Fallarían contra el mapping plano | Rechazo explícito y temprano: `FilterException` con código `INVALID_FIELD` ("Campo anidado no soportado en R2DBC") |
 | Conversión de valores | Tal cual llega el parámetro | Conversión al tipo de la propiedad con `IValueConverter` (`DefaultValueConverter` por defecto) antes de armar el `Criteria` |
-| Mismo vocabulario que JPA | No: allá `(root, query, cb) -> ...` | Sí: `FilterCondition` + `FilterOperator` + `withWhen` + `build()` en ambos (la sintaxis de construcción difiere por versión, ver nota arriba) |
+| Mismo vocabulario que JPA | No: allá `(root, query, cb) -> ...` | Sí: `FilterCondition.where(...)` + `withWhen` + `build()` en ambos |
 
 ### Qué no ganamos
 
 - **Sin joins ni navegación:** R2DBC trabaja con campos planos (`categoriaId`). Un `"categoria.nombre"` como en JPA es rechazado con error tipado; habría que aplanar el campo (p. ej. con un alias de columna) antes de filtrar.
 - La librería **no reemplaza** a `R2dbcEntityTemplate` ni al `Query.query(criteria)`: sigue haciendo falta ejecutar el `Criteria` que devuelve `build()`.
 - **Sin paginación ni orden** en este ejemplo: `filters(...)` no recibe criterios de orden ni límites.
-- La construcción fluida `where(...)` **no está en esta versión** (2.1.0): hay que usar el constructor `new FilterCondition(campo, operador, valor...)` como en el código versionado.
+- La API fluida `where(...)` requiere el core 2.1.1 (el que trae `r2dbc:2.1.1` y `spring:2.2.1`); con cores 2.1.0 hay que volver al constructor `new FilterCondition(campo, FilterOperator.X, valor)`.
+
+## Seguridad: la allowlist y qué pasa si no se configura
+
+`ProductoController` expone además `GET /api/v1/productos/generico?campo=…&valor=…` (vía `ProductoCriteria.byField`) para demostrar la allowlist:
+
+- `campo=nombre` → `200`: `nombre` está anotado con `@Filterable`.
+- `campo=sku` → **`400` con `code=INVALID_FIELD`**: `sku` existe en la entidad pero no está anotado; el `Criteria` ni se construye (ver `ProductoCriteriaSecurityTest`).
+
+Si el código **no** llamara a `withFilterable(FilterableFields.of(Producto.class))`, el builder aceptaría `sku` sin problema: por eso en este ejemplo la allowlist se configura siempre en `baseFilters()`. El test `sinConfigurarLaSeguridad…_advertencia` documenta ese riesgo.
 
 ## Arquitectura del proyecto
 
 | Archivo | Rol |
 | :--- | :--- |
-| `controller/ProductoController.java` | `GET /api/v1/productos` → `Flux<Producto>` (WebFlux) |
+| `controller/ProductoController.java` | `GET /api/v1/productos` → `Flux<Producto>` (WebFlux), `/generico` y mapeo `FilterException` → `400` |
 | `service/ProductoService.java` | Delega en `ProductoCriteria` + `R2dbcEntityTemplate.select(...)` |
 | `criteria/ProductoCriteria.java` | **El builder de filtros** (`baseFilters()` + `filters(...)` con `withWhen`) |
 | `repository/IProductoRepository.java` | `R2dbcRepository<Producto, Long>` (declarado; el `findAll` filtrado usa el template) |
@@ -233,6 +251,10 @@ Con [`filtros-r2dbc.http`](../filtros-r2dbc.http) (VS Code REST Client, puerto 8
 curl "http://localhost:8081/api/v1/productos?nombre=notebook"
 curl "http://localhost:8081/api/v1/productos?categoriaId=3&destacado=true"
 curl "http://localhost:8081/api/v1/productos?precioMin=40000&precioMax=100000"
+
+# Allowlist: 200 (campo permitido) y 400 INVALID_FIELD (campo no anotado, debe fallar)
+curl "http://localhost:8081/api/v1/productos/generico?campo=nombre&valor=notebook"
+curl "http://localhost:8081/api/v1/productos/generico?campo=sku&valor=COMP-001"
 ```
 
 La respuesta siempre excluye los productos en `BORRADOR`, `AGOTADO` con `stock = 0` y `ARCHIVADO`, por la regla base de `baseFilters()` (los datos los siembra `roony-jpa`). Los `categoriaId` de ejemplo (1=Computación, 2=Periféricos, 3=Audio, 4=Hogar, 5=Deportes) dependen del orden de siembra en `DataSeeder`.

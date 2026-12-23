@@ -26,7 +26,7 @@ Dependencia declarada en [`pom.xml`](pom.xml):
 </dependency>
 ```
 
-> Nota de API: el core 2.1.1 trae la construcción fluida `FilterCondition.where(campo).equalTo(valor)` (y `iLike`, `between`, `greaterThanOrEqualTo`, …). Por eso `ProductoSpecification` **no** usa `FilterOperator` directamente. El proyecto hermano [`roony-r2dbc`](../roony-r2dbc/README.md) usa la 2.1.0, donde esa API fluida todavía no existe.
+> Nota de API: el core 2.1.1 trae la construcción fluida `FilterCondition.where(campo).equalTo(valor)` (y `iLike`, `between`, `greaterThanOrEqualTo`, …). Por eso `ProductoSpecification` **no** usa `FilterOperator` directamente. El proyecto hermano [`roony-r2dbc`](../roony-r2dbc/README.md) usa también el core 2.1.1 (artefacto `roony-specification-r2dbc:2.1.1`), con la misma sintaxis fluida.
 
 ## El requisito: un endpoint, filtros opcionales
 
@@ -135,6 +135,7 @@ public class ProductoSpecification
         FilterSpecificationBuilder<Producto> specification = specifications.<Producto>create();
 
         specification
+            .withFilterable(Producto.class)
             .withCondition(FilterCondition.where("estado").equalTo(EstadoProducto.PUBLICADO))
             .withCondition(FilterCondition.where("stock").greaterThan(0));
 
@@ -207,7 +208,16 @@ public interface IProductoRepository extends JpaRepository<Producto, Long>, JpaS
 
 - La librería **no reemplaza** a `JpaSpecificationExecutor` ni al `repository.findAll(spec)`: sigue haciendo falta declarar el repository y ejecutar la `Specification` que devuelve `build()`.
 - **Sin paginación ni orden** en este ejemplo: `filters(...)` no recibe `Pageable` ni criterios de orden.
-- La API fluida `where(...)` **depende de la versión**: existe en el core 2.1.1 que trae `spring:2.2.1`; con artefactos 2.1.0 hay que volver al constructor `new FilterCondition(campo, FilterOperator.X, valor)`.
+- La API fluida `where(...)` requiere el core 2.1.1 (el que traen `spring:2.2.1` y `r2dbc:2.1.1`); con cores 2.1.0 hay que volver al constructor `new FilterCondition(campo, FilterOperator.X, valor)`.
+
+## Seguridad: la allowlist y qué pasa si no se configura
+
+`ProductoController` expone además `GET /api/v1/productos/generico?campo=…&valor=…` (vía `ProductoSpecification.byField`) para demostrar la allowlist:
+
+- `campo=nombre` → `200`: `nombre` está anotado con `@Filterable`.
+- `campo=sku` → **`400` con `code=INVALID_FIELD`**: `sku` existe en la entidad pero no está anotado; la `Specification` ni se construye (ver `ProductoSpecificationSecurityTest`).
+
+Si el código **no** llamara a `withFilterable(Producto.class)`, el builder aceptaría `sku` sin problema: por eso en este ejemplo la allowlist se configura siempre en `baseFilters()`. El test `sinConfigurarLaSeguridad…_advertencia` documenta ese riesgo.
 
 ## Arquitectura del proyecto
 

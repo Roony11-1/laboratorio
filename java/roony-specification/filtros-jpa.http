@@ -33,3 +33,9 @@ GET {{baseUrl}}?categoria=Computación&precioMin=100000&precioMax=600000
 
 ### Notebooks destacados entre $400.000 y $900.000
 GET {{baseUrl}}?nombre=notebook&precioMin=400000&precioMax=900000&destacado=true
+
+### (Seguridad) Filtro genérico por campo permitido -> 200
+GET {{baseUrl}}/generico?campo=nombre&valor=notebook
+
+### (Seguridad) Filtro genérico por campo NO anotado con @Filterable -> 400 INVALID_FIELD (debe fallar)
+GET {{baseUrl}}/generico?campo=sku&valor=COMP-001
