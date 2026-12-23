@@ -12,6 +12,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
+import io.github.roony11_1.specification.core.filter.Filterable;
+
 @Entity
 @Table(name = "producto")
 public class Producto
@@ -23,25 +25,33 @@ public class Producto
     @Column(name = "sku", nullable = false, unique = true)
     private String sku;
 
+    // Sin @Filterable: sku y descripcion NO son filtrables (la allowlist
+    // los rechaza con INVALID_FIELD). Ver ProductoSpecification.
+    @Filterable
     @Column(name = "nombre", nullable = false)
     private String nombre;
 
     @Column(name = "descripcion")
     private String descripcion;
 
+    @Filterable
     @Column(name = "precio", nullable = false)
     private int precio;
 
+    @Filterable
     @Column(name = "stock", nullable = false)
     private int stock;
 
+    @Filterable
     @Column(name = "destacado", nullable = false)
     private boolean destacado;
 
+    @Filterable
     @Enumerated(EnumType.STRING)
     @Column(name = "estado", nullable = false)
     private EstadoProducto estado;
 
+    @Filterable(nested = true)
     @ManyToOne
     @JsonBackReference
     private Categoria categoria;

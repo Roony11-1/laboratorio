@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonManagedReference;
 
 import jakarta.persistence.*;
 
+import io.github.roony11_1.specification.core.filter.Filterable;
+
 @Entity
 @Table(name = "categoria")
 public class Categoria
@@ -14,6 +16,7 @@ public class Categoria
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Filterable
     @Column(name = "nombre", nullable = false, unique = true)
     private String nombre;
 

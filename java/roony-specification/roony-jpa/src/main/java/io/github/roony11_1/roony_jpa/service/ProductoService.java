@@ -28,4 +28,14 @@ public class ProductoService
     {
         return productoRepository.findAll(productoSpecification.filters(nombre, categoria, precioMin, precioMax, destacado));
     }
+
+    /**
+     * Filtro generico campo=valor SOLO para demostrar la allowlist:
+     * si el campo no esta anotado con @Filterable, la Specification ni
+     * siquiera se construye (FilterException INVALID_FIELD -> 400).
+     */
+    public List<Producto> findByField(String campo, Object valor)
+    {
+        return productoRepository.findAll(productoSpecification.byField(campo, valor));
+    }
 }
