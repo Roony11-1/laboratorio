@@ -4,6 +4,8 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 
+import io.github.roony11_1.specification.core.filter.Filterable;
+
 @Table("producto")
 public class Producto
 {
@@ -13,24 +15,32 @@ public class Producto
     @Column("sku")
     private String sku;
 
+    // Sin @Filterable: sku y descripcion NO son filtrables (la allowlist
+    // los rechaza con INVALID_FIELD). Ver ProductoCriteria.
+    @Filterable
     @Column("nombre")
     private String nombre;
 
     @Column("descripcion")
     private String descripcion;
 
+    @Filterable
     @Column("precio")
     private int precio;
 
+    @Filterable
     @Column("stock")
     private int stock;
 
+    @Filterable
     @Column("destacado")
     private boolean destacado;
 
+    @Filterable
     @Column("estado")
     private EstadoProducto estado;
 
+    @Filterable
     @Column("categoria_id")
     private Long categoriaId;
 

@@ -34,4 +34,15 @@ public class ProductoService
         Criteria criteria = productoCriteria.filters(nombre, categoriaId, precioMin, precioMax, destacado);
         return template.select(Query.query(criteria), Producto.class);
     }
+
+    /**
+     * Filtro generico campo=valor SOLO para demostrar la allowlist:
+     * si el campo no esta anotado con @Filterable, el Criteria ni
+     * siquiera se construye (FilterException INVALID_FIELD -> 400).
+     */
+    public Flux<Producto> findByField(String campo, Object valor)
+    {
+        Criteria criteria = productoCriteria.byField(campo, valor);
+        return template.select(Query.query(criteria), Producto.class);
+    }
 }

@@ -9,7 +9,7 @@ import io.github.roony11_1.roony_r2dbc.models.EstadoProducto;
 import io.github.roony11_1.roony_r2dbc.models.Producto;
 import io.github.roony11_1.specification.core.filter.FilterCondition;
 import io.github.roony11_1.specification.core.filter.FilterConditions;
-import io.github.roony11_1.specification.core.filter.FilterOperator;
+import io.github.roony11_1.specification.core.filter.FilterableFields;
 import io.github.roony11_1.specification.r2dbc.R2dbcCriteriaBuilder;
 
 @Component
@@ -17,11 +17,13 @@ public class ProductoCriteria
 {
     private R2dbcCriteriaBuilder baseFilters()
     {
-        FilterConditions conditions = new FilterConditions();
-        conditions.add(new FilterCondition("estado", FilterOperator.EQ, EstadoProducto.PUBLICADO));
-        conditions.add(new FilterCondition("stock", FilterOperator.GT, 0));
-
-        return new R2dbcCriteriaBuilder(conditions, Producto.class);
+        // Seguridad (allowlist): solo los campos con @Filterable en el
+        // modelo son filtrables. Sin esto, el builder acepta cualquier
+        // campo (ver el endpoint /generico y su ejemplo que falla).
+        return new R2dbcCriteriaBuilder(new FilterConditions(), Producto.class)
+            .withFilterable(FilterableFields.of(Producto.class))
+            .withCondition(FilterCondition.where("estado").equalTo(EstadoProducto.PUBLICADO))
+            .withCondition(FilterCondition.where("stock").greaterThan(0));
     }
 
     public Criteria filters(
@@ -37,25 +39,38 @@ public class ProductoCriteria
             .withWhen(
                 nombre,
                 s -> !s.isBlank(),
-                value -> new FilterCondition("nombre", FilterOperator.ILIKE, value))
+                value -> FilterCondition.where("nombre").iLike(value))
             .withWhen(
                 categoriaId,
                 Objects::nonNull,
-                value -> new FilterCondition("categoriaId", FilterOperator.EQ, value))
+                value -> FilterCondition.where("categoriaId").equalTo(value))
             .withWhen(
                 precioMin != null && precioMax != null,
-                () -> new FilterCondition("precio", FilterOperator.BETWEEN, precioMin, precioMax))
+                () -> FilterCondition.where("precio").between(precioMin, precioMax))
             .withWhen(
                 precioMin != null && precioMax == null,
-                () -> new FilterCondition("precio", FilterOperator.GT, precioMin))
+                () -> FilterCondition.where("precio").greaterThan(precioMin))
             .withWhen(
                 precioMax != null && precioMin == null,
-                () -> new FilterCondition("precio", FilterOperator.LT, precioMax))
+                () -> FilterCondition.where("precio").lessThan(precioMax))
             .withWhen(
                 destacado,
                 Objects::nonNull,
-                value -> new FilterCondition("destacado", FilterOperator.EQ, value));
+                value -> FilterCondition.where("destacado").equalTo(value));
 
         return criteria.build();
+    }
+
+    /**
+     * Filtro generico por campo+valor, pensado para demostrar la allowlist:
+     * un campo permitido (p. ej. "nombre") construye el Criteria; uno no
+     * declarado con @Filterable (p. ej. "sku" o "descripcion") es rechazado
+     * al construir con FilterException INVALID_FIELD.
+     */
+    public Criteria byField(String field, Object value)
+    {
+        return baseFilters()
+            .withCondition(FilterCondition.where(field).equalTo(value))
+            .build();
     }
 }
